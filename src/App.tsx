@@ -17,7 +17,6 @@ import {
   Star,
   Store,
   User,
-  X,
 } from 'lucide-react';
 import { AppCard } from './components/AppCard';
 import { AppLogo, NovexBrandLogo } from './components/AppLogo';
@@ -27,6 +26,7 @@ import { ChannelBadges } from './components/BadgeSvg';
 import { ChannelPage, StudioInitialTab } from './components/ChannelPage';
 import { CreateChannelFlow } from './components/CreateChannelFlow';
 import { CreatorStudio } from './components/CreatorStudio';
+import { QuickLibraryModal, TrustInfoModal } from './components/DrawerModals';
 import { LogoZoomModal, LogoZoomTarget } from './components/LogoZoomModal';
 import { NotificationsModal, ReportAppModal, SearchOverlay, SupportModal } from './components/Overlays';
 import { OfflineScreen } from './components/OfflineScreen';
@@ -37,7 +37,12 @@ import { TipsView } from './components/TipsView';
 import { getHighestBadge } from './data/badges';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { TRANSLATIONS } from './i18n/translations';
-import { buildAppShareUrl, novexStoreService, slugifyAppName } from './services/novexStoreService';
+import {
+  buildAppShareUrl,
+  getPublicBaseUrl,
+  novexStoreService,
+  slugifyAppName,
+} from './services/novexStoreService';
 import {
   AppCategory,
   AppReport,
@@ -76,8 +81,8 @@ function shouldOpenHiddenOwnerFromUrl(): boolean {
 export default function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => novexStoreService.getLanguage());
   const t = TRANSLATIONS[language];
-  const isOnline = useOnlineStatus();
-  const { canPromptNative, isInstalled, isIOS, install } = usePWAInstall();
+  const { isOnline, isChecking: isCheckingNetwork, retryNow } = useOnlineStatus();
+  const { canPromptNative, isInstalled, install } = usePWAInstall();
 
   // Real-time Firestore collections (ZERO fake / mock / seed data)
   const [apps, setApps] = useState<StoreApp[]>([]);
@@ -91,6 +96,9 @@ export default function App() {
   // Navigation & sort state
   const [activeTab, setActiveTab] = useState<BottomTab>('store');
   const [storeSort, setStoreSort] = useState<StoreSortMode>('newest');
+  const [storeChipFilter, setStoreChipFilter] = useState<
+    'all' | 'official' | 'apps' | 'games' | 'tools' | 'new'
+  >('all');
   const [appsCategoryFilter, setAppsCategoryFilter] = useState<'All' | Exclude<AppCategory, 'Games'>>('All');
   const [screen, setScreen] = useState<ScreenMode>(() =>
     shouldOpenHiddenOwnerFromUrl() ? { type: 'owner-studio' } : { type: 'tabs' }
@@ -129,7 +137,10 @@ export default function App() {
   const [playingApp, setPlayingApp] = useState<StoreApp | null>(null);
   const [reportingApp, setReportingApp] = useState<StoreApp | null>(null);
   const [zoomTarget, setZoomTarget] = useState<LogoZoomTarget | null>(null);
-  const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
+  const [libraryModal, setLibraryModal] = useState<'saved' | 'recent' | null>(null);
+  const [trustModal, setTrustModal] = useState<'safety' | 'privacy' | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [showSlowNotice, setShowSlowNotice] = useState(false);
 
   // Inline toast
   const [toast, setToast] = useState<string | null>(null);
@@ -177,6 +188,18 @@ export default function App() {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, [showToast]);
+
+  // Gentle non-blocking slow-loading hint (never locks the screen while online)
+  useEffect(() => {
+    if (!isHydrating || !isOnline) {
+      setShowSlowNotice(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (isHydrating && isOnline) setShowSlowNotice(true);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [isHydrating, isOnline]);
 
   // Listen to hash changes for hidden #owner route
   useEffect(() => {
@@ -305,6 +328,29 @@ export default function App() {
     return list;
   }, [approvedApps, storeSort]);
 
+  const officialChannelIds = useMemo(
+    () => new Set(channels.filter((c) => c.isOfficial).map((c) => c.id)),
+    [channels]
+  );
+
+  const filteredStoreApps = useMemo(() => {
+    if (storeChipFilter === 'all') return sortedStoreApps;
+    if (storeChipFilter === 'official') {
+      return sortedStoreApps.filter((a) => officialChannelIds.has(a.channelId));
+    }
+    if (storeChipFilter === 'apps') {
+      return sortedStoreApps.filter((a) => a.category !== 'Games');
+    }
+    if (storeChipFilter === 'games') {
+      return sortedStoreApps.filter((a) => a.category === 'Games');
+    }
+    if (storeChipFilter === 'tools') {
+      return sortedStoreApps.filter((a) => a.category === 'Tools');
+    }
+    // 'new' — newest approved apps first
+    return [...sortedStoreApps].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }, [sortedStoreApps, storeChipFilter, officialChannelIds]);
+
   const recentlyPlayedApps = useMemo(
     () =>
       recentAppIds
@@ -393,6 +439,10 @@ export default function App() {
   };
 
   const handleInstallClick = async () => {
+    if (isInstalled) {
+      showToast('App Installed ✓');
+      return;
+    }
     if (canPromptNative) {
       const result = await install();
       if (result === 'accepted') {
@@ -400,8 +450,64 @@ export default function App() {
       }
       return;
     }
-    setShowInstallGuideModal(true);
+    showToast('Install directly from the live browser site.');
   };
+
+  const handleShareStore = useCallback(async () => {
+    const url = getPublicBaseUrl();
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Novexa Store',
+          text: 'Discover and launch instant web apps and games on Novexa Store.',
+          url,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    await copyToClipboard(url, 'Link copied!');
+  }, [copyToClipboard]);
+
+  const handleOpenSubmitApp = useCallback(() => {
+    if (userChannel) {
+      setOwnerSelectedChannelId(null);
+      setStudioReturnTarget('tabs');
+      setStudioInitialTab('create');
+      setScreen({ type: 'creator-studio' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (ownerUnlocked) {
+      setScreen({ type: 'owner-studio' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setScreen({ type: 'create-channel' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [userChannel, ownerUnlocked]);
+
+  const handleCheckUpdates = useCallback(async () => {
+    setCheckingUpdate(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => {})));
+      }
+      showToast('Refreshing latest version...');
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 450);
+    } catch {
+      showToast('Already up to date.');
+      setCheckingUpdate(false);
+    }
+  }, [showToast]);
 
   const handleAuthenticated = (account: NovexaAccount, openOwnerStudio = false) => {
     novexStoreService.setActiveAccount(account);
@@ -712,19 +818,41 @@ export default function App() {
     </div>
   );
 
-  const renderEmptyState = (title: string, subtitle: string) => (
-    <div className="surface-card rounded-2xl p-10 text-center space-y-2">
+  const renderEmptyState = (
+    title: string,
+    subtitle: string,
+    action?: { label: string; onClick: () => void }
+  ) => (
+    <div className="surface-card rounded-2xl p-10 text-center space-y-3">
       <div className="mx-auto h-14 w-14 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400">
         <PackageOpen className="h-7 w-7" />
       </div>
-      <h2 className="text-lg font-bold text-[#0f172a] pt-1">{title}</h2>
-      <p className="text-sm text-slate-600 max-w-sm mx-auto">{subtitle}</p>
+      <div className="space-y-1">
+        <h2 className="text-lg font-bold text-[#0f172a]">{title}</h2>
+        <p className="text-sm text-slate-600 max-w-sm mx-auto">{subtitle}</p>
+      </div>
+      {action && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="secondary-btn h-[42px] px-5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center cursor-pointer"
+          >
+            {action.label}
+          </button>
+        </div>
+      )}
     </div>
   );
 
-  const renderAppGrid = (list: StoreApp[], emptyTitle: string, emptySubtitle: string) => {
+  const renderAppGrid = (
+    list: StoreApp[],
+    emptyTitle: string,
+    emptySubtitle: string,
+    emptyAction?: { label: string; onClick: () => void }
+  ) => {
     if (isHydrating) return renderSkeletonGrid();
-    if (list.length === 0) return renderEmptyState(emptyTitle, emptySubtitle);
+    if (list.length === 0) return renderEmptyState(emptyTitle, emptySubtitle, emptyAction);
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {list.map((app) => (
@@ -749,9 +877,9 @@ export default function App() {
 
   return (
     <div dir="ltr" className="min-h-dvh w-full overflow-x-hidden flex flex-col bg-white text-[#0f172a]">
-      {/* Camera-Notch / Punch-Hole Safe Pure White Header — CENTER COMPLETELY EMPTY */}
-      <header className="sticky top-0 z-40 pt-safe bg-white border-b border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <div className="mx-auto max-w-6xl min-h-[58px] pl-2.5 pr-1 sm:pl-4 sm:pr-2 flex items-center justify-between gap-1">
+      {/* Safe-Area Sticky Pure White Header — CENTER COMPLETELY EMPTY */}
+      <header className="sticky top-0 z-40 pt-header-safe bg-white border-b border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="mx-auto max-w-6xl min-h-[44px] pl-3.5 pr-2 sm:pl-5 sm:pr-3 flex items-center justify-between gap-1">
           {/* FAR LEFT: Full-bleed Novexa Store Logo & Professional Red Brand Name */}
           <button
             type="button"
@@ -802,8 +930,24 @@ export default function App() {
         </div>
       </header>
 
-      {/* Full-Screen Offline / Unusable Network Overlay — Zero Buttons, Auto Recovers */}
-      {!isOnline && <OfflineScreen />}
+      {/* Full-Screen Offline Overlay — Shown ONLY when truly offline (3s debounce + manifest check) */}
+      {!isOnline && (
+        <OfflineScreen isChecking={isCheckingNetwork} onRetry={() => void retryNow()} />
+      )}
+
+      {/* Gentle Dismissible Slow-Connection Banner (never locks the app while online) */}
+      {isOnline && showSlowNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs font-medium text-amber-900">
+          <span>Slow connection — loading...</span>
+          <button
+            type="button"
+            onClick={() => setShowSlowNotice(false)}
+            className="underline font-semibold cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-5 pt-4 pb-28 space-y-5 overflow-x-hidden">
@@ -1127,10 +1271,36 @@ export default function App() {
                   )}
                 </div>
 
+                {/* Filter Chips Row */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'official', label: 'Official' },
+                      { id: 'apps', label: 'Apps' },
+                      { id: 'games', label: 'Games' },
+                      { id: 'tools', label: 'Tools' },
+                      { id: 'new', label: 'New' },
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setStoreChipFilter(chip.id)}
+                      className={`h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                        storeChipFilter === chip.id ? 'autoplay-btn' : 'secondary-btn'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+
                 {renderAppGrid(
-                  sortedStoreApps,
-                  t.noAppsYet,
-                  t.allAppsSubtitle
+                  filteredStoreApps,
+                  storeChipFilter === 'all' ? t.noAppsYet : 'No apps in this filter yet',
+                  t.allAppsSubtitle,
+                  { label: 'Submit an App', onClick: handleOpenSubmitApp }
                 )}
               </div>
             )}
@@ -1272,7 +1442,7 @@ export default function App() {
         </nav>
       )}
 
-      {/* Right-Side Slide-Over Menu Drawer (Dynamic Create/View Channel button ONLY here) */}
+      {/* Right-Side Slide-Over Menu Drawer */}
       <SideDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -1281,6 +1451,17 @@ export default function App() {
         onChangeLanguage={setLanguage}
         hasDeviceChannel={hasDeviceChannel}
         userChannel={userChannel}
+        savedCount={savedApps.length}
+        recentCount={recentlyPlayedApps.length}
+        isInstalled={isInstalled}
+        checkingUpdate={checkingUpdate}
+        onOpenSaved={() => setLibraryModal('saved')}
+        onOpenRecent={() => setLibraryModal('recent')}
+        onSubmitApp={handleOpenSubmitApp}
+        onShareStore={() => void handleShareStore()}
+        onInstallApp={() => void handleInstallClick()}
+        onCheckUpdates={() => void handleCheckUpdates()}
+        onOpenInfoModal={setTrustModal}
         onCreateChannel={() => setScreen({ type: 'create-channel' })}
         onViewChannel={() => {
           setOwnerSelectedChannelId(null);
@@ -1291,6 +1472,19 @@ export default function App() {
         onOpenSupport={() => setSupportOpen(true)}
         onCopyText={(txt, lbl) => void copyToClipboard(txt, lbl)}
       />
+
+      {/* Quick Library Modal (Saved / Recently Opened) */}
+      <QuickLibraryModal
+        mode={libraryModal}
+        apps={libraryModal === 'saved' ? savedApps : recentlyPlayedApps}
+        onClose={() => setLibraryModal(null)}
+        onAutoPlay={handleAutoPlay}
+        onToggleSave={handleToggleSave}
+        onOpenChannel={openChannelPage}
+      />
+
+      {/* Trust & Info Modal (Safety & Guidelines / Privacy & Terms) */}
+      <TrustInfoModal section={trustModal} onClose={() => setTrustModal(null)} />
 
       {/* Instant Search Overlay */}
       <SearchOverlay
@@ -1354,56 +1548,6 @@ export default function App() {
 
       {/* Universal Click-to-Zoom Logo Modal */}
       <LogoZoomModal target={zoomTarget} onClose={() => setZoomTarget(null)} />
-
-      {/* PWA Install Guide Fallback Modal (iOS Safari / Browsers without native prompt) */}
-      {showInstallGuideModal && (
-        <div
-          className="fixed inset-0 z-[75] bg-black/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Install Novexa Store"
-          onClick={() => setShowInstallGuideModal(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-2xl animate-slide-up"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <NovexBrandLogo size="sm" />
-                <h2 className="font-bold text-base text-[#0f172a]">Install Novexa Store</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInstallGuideModal(false)}
-                aria-label="Close"
-                className="p-2 shrink-0 text-[#0f172a] hover:bg-slate-100 rounded-lg active:scale-95 transition-all cursor-pointer"
-              >
-                <X className="h-5 w-5" strokeWidth={2.2} />
-              </button>
-            </div>
-            {isIOS ? (
-              <p className="text-sm text-slate-700 leading-relaxed">
-                1. Tap the <strong>Share</strong> icon in Safari’s bottom toolbar.
-                <br />
-                2. Scroll down and tap <strong>Add to Home Screen</strong>.
-              </p>
-            ) : (
-              <p className="text-sm text-slate-700 leading-relaxed">
-                Open your browser’s <strong>Menu (⋮)</strong> and choose{' '}
-                <strong>Install Novexa Store</strong> or <strong>Add to Home Screen</strong>.
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowInstallGuideModal(false)}
-              className="w-full min-h-[48px] rounded-full install-btn font-bold text-sm cursor-pointer"
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Crisp Inline Toast */}
       {toast && (

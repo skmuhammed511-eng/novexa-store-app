@@ -58,107 +58,101 @@ export function usePWAInstall() {
   };
 }
 
-interface NetworkInformationLike extends EventTarget {
-  downlink?: number;
-  effectiveType?: string;
-  rtt?: number;
+export interface OnlineStatusState {
+  isOnline: boolean;
+  isChecking: boolean;
+  retryNow: () => Promise<boolean>;
 }
 
-export function useOnlineStatus(): boolean {
+async function confirmSameOriginReachable(timeoutMs = 10000): Promise<boolean> {
+  if (typeof window === 'undefined') return true;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`/manifest.json?t=${Date.now()}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timeoutId);
+    return res.ok || res.type === 'opaque' || res.status < 500;
+  } catch {
+    window.clearTimeout(timeoutId);
+    return false;
+  }
+}
+
+export function useOnlineStatus(): OnlineStatusState {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [isChecking, setIsChecking] = useState(false);
+
+  const retryNow = async (): Promise<boolean> => {
+    setIsChecking(true);
+    try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const reachable = await confirmSameOriginReachable(10000);
+        setIsOnline(reachable);
+        return reachable;
+      }
+      setIsOnline(true);
+      return true;
+    } finally {
+      setIsChecking(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
-    let consecutiveFailures = 0;
+    let offlineDebounceTimer: number | null = null;
 
-    const verifyReachability = async (immediateCheck = false) => {
-      if (!active) return;
-
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        consecutiveFailures = 2;
-        setIsOnline(false);
-        return;
-      }
-
-      const conn = (navigator as unknown as { connection?: NetworkInformationLike }).connection;
-      if (conn && conn.downlink === 0 && conn.rtt === 0 && !immediateCheck) {
-        consecutiveFailures += 1;
-        if (consecutiveFailures >= 2) {
-          setIsOnline(false);
-          return;
-        }
-      }
-
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 4500);
-      try {
-        const res = await fetch(`${window.location.origin}/pwa-192x192.png?net=${Date.now()}`, {
-          method: 'HEAD',
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        window.clearTimeout(timeoutId);
-        if (!active) return;
-        if (res.ok || res.type === 'opaque') {
-          consecutiveFailures = 0;
-          setIsOnline(true);
-        }
-      } catch {
-        window.clearTimeout(timeoutId);
-        if (!active) return;
-        consecutiveFailures += 1;
-        if (!navigator.onLine || immediateCheck || consecutiveFailures >= 2) {
-          setIsOnline(false);
-        }
+    const clearDebounce = () => {
+      if (offlineDebounceTimer !== null) {
+        window.clearTimeout(offlineDebounceTimer);
+        offlineDebounceTimer = null;
       }
     };
 
     const handleOnline = () => {
-      void verifyReachability(true);
+      clearDebounce();
+      if (active) setIsOnline(true);
     };
 
-    const handleOffline = () => {
-      consecutiveFailures = 2;
-      setIsOnline(false);
-    };
-
-    const handleConnectionChange = () => {
-      const conn = (navigator as unknown as { connection?: NetworkInformationLike }).connection;
-      if (!navigator.onLine) {
-        handleOffline();
-        return;
-      }
-      if (conn && conn.downlink === 0) {
-        void verifyReachability(true);
-        return;
-      }
-      void verifyReachability(false);
+    const scheduleOfflineCheck = () => {
+      clearDebounce();
+      // Wait 3 full seconds of continuous navigator.onLine === false before confirming
+      offlineDebounceTimer = window.setTimeout(async () => {
+        if (!active) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine) {
+          setIsOnline(true);
+          return;
+        }
+        const reachable = await confirmSameOriginReachable(10000);
+        if (!active) return;
+        if (reachable || (typeof navigator !== 'undefined' && navigator.onLine)) {
+          setIsOnline(true);
+        } else {
+          setIsOnline(false);
+        }
+      }, 3000);
     };
 
     window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    const conn = (navigator as unknown as { connection?: NetworkInformationLike }).connection;
-    conn?.addEventListener?.('change', handleConnectionChange);
+    window.addEventListener('offline', scheduleOfflineCheck);
 
-    // Poll faster while offline so app recovers automatically without any retry button
-    const interval = window.setInterval(() => {
-      if (!navigator.onLine) {
-        handleOffline();
-        return;
-      }
-      void verifyReachability(false);
-    }, isOnline ? 15000 : 3000);
+    // If page initially loads while genuinely offline, apply the same 3s grace period
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      scheduleOfflineCheck();
+    }
 
     return () => {
       active = false;
-      window.clearInterval(interval);
+      clearDebounce();
       window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      conn?.removeEventListener?.('change', handleConnectionChange);
+      window.removeEventListener('offline', scheduleOfflineCheck);
     };
-  }, [isOnline]);
+  }, []);
 
-  return isOnline;
+  return { isOnline, isChecking, retryNow };
 }

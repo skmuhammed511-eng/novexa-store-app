@@ -195,6 +195,25 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+.pt-header-safe {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-bottom: 12px;
+}
+
+.pt-drawer-safe {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 18px);
+  padding-bottom: 14px;
+}
+
+.pb-drawer-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 6px);
 }
