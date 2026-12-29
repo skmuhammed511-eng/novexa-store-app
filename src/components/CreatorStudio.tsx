@@ -6,7 +6,7 @@ import {
   Award,
   BarChart3,
   CheckCircle2,
-  DollarSign,
+  ChevronDown,
   ExternalLink,
   Eye,
   EyeOff,
@@ -43,6 +43,9 @@ import {
   Channel,
   ChannelAppeal,
   checkReservedBrandName,
+  COUNTRY_CURRENCY_OPTIONS,
+  getCurrencyForCountry,
+  getVisibilityLabel,
   GUIDELINE_LABELS,
   isOfficialCompanyDtcChannel,
   NewAppInput,
@@ -71,6 +74,7 @@ interface CreatorStudioProps {
       name: string;
       description: string;
       logoUrl: string;
+      category?: AppCategory;
       isPaid?: boolean;
       visibility?: AppVisibility;
     }
@@ -81,7 +85,7 @@ interface CreatorStudioProps {
   onUpdateChannelLogo: (channelId: string, logoUrl: string) => Promise<void>;
   onUpdateChannelDetails: (
     channelId: string,
-    patch: { name: string; description: string; logoUrl: string }
+    patch: { name: string; description: string; logoUrl: string; country?: string }
   ) => Promise<void>;
   onActivatePartner: (channelId: string) => Promise<void>;
   onResetMonetizationTest?: (channelId: string) => Promise<void>;
@@ -125,19 +129,21 @@ export function CreatorStudio({
   const [visibility, setVisibility] = useState<AppVisibility>('public');
   const [submitting, setSubmitting] = useState(false);
 
-  // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description)
+  // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description, Country)
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState(channel.name);
   const [editDesc, setEditDesc] = useState(channel.description);
   const [editLogo, setEditLogo] = useState(channel.logoUrl);
+  const [editCountry, setEditCountry] = useState(channel.country || '');
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Edit Published App modal state (Logo, Name, Description, Pricing, Visibility — URL permanently locked)
+  // Edit Published App modal state (Logo, Name, Description, Category, Pricing, Visibility — URL permanently locked)
   const [editingApp, setEditingApp] = useState<StoreApp | null>(null);
   const [editAppName, setEditAppName] = useState('');
   const [editAppDesc, setEditAppDesc] = useState('');
   const [editAppLogo, setEditAppLogo] = useState('');
+  const [editAppCategory, setEditAppCategory] = useState<AppCategory>('Tools');
   const [editAppIsPaid, setEditAppIsPaid] = useState(false);
   const [editAppVisibility, setEditAppVisibility] = useState<AppVisibility>('public');
   const [editAppError, setEditAppError] = useState('');
@@ -169,6 +175,7 @@ export function CreatorStudio({
     setEditName(channel.name);
     setEditDesc(channel.description);
     setEditLogo(channel.logoUrl);
+    setEditCountry(channel.country || (isOfficialCompanyDtcChannel(channel) ? 'India' : ''));
     setEditError('');
     setEditOpen(true);
   };
@@ -194,6 +201,7 @@ export function CreatorStudio({
         name: editName.trim(),
         description: editDesc.trim(),
         logoUrl: editLogo.trim(),
+        ...(editCountry.trim() ? { country: editCountry.trim() } : {}),
       });
       setEditOpen(false);
     } finally {
@@ -242,6 +250,7 @@ export function CreatorStudio({
   const activeViolationsCount = isCompanyDtc
     ? 0
     : GUIDELINE_LABELS.filter((item) => (channel.guidelines[item.key] || 'none') !== 'none').length;
+  const earningsCurrency = getCurrencyForCountry(channel.country, isCompanyDtc);
   const estimatedEarnings = Number(channel.estimatedEarnings || 0);
 
   // Exact 3 Progress Criteria + 5 Guidelines (fulfilled cleanly for official company DTC channel)
@@ -258,8 +267,9 @@ export function CreatorStudio({
     setEditAppName(app.name);
     setEditAppDesc(app.description);
     setEditAppLogo(app.logoUrl || '');
+    setEditAppCategory(app.category || 'Tools');
     setEditAppIsPaid(Boolean(app.isPaid));
-    setEditAppVisibility(app.visibility || 'public');
+    setEditAppVisibility(app.visibility === 'supporters' ? 'unlisted' : app.visibility || 'public');
     setEditAppError('');
   };
 
@@ -288,6 +298,7 @@ export function CreatorStudio({
         name: editAppName.trim(),
         description: editAppDesc.trim(),
         logoUrl: editAppLogo.trim(),
+        category: editAppCategory,
         isPaid: editAppIsPaid,
         visibility: editAppVisibility,
       });
@@ -496,59 +507,57 @@ export function CreatorStudio({
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Pricing</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditAppIsPaid(false)}
-                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                      !editAppIsPaid ? 'emerald-btn border-emerald-700/60' : 'secondary-btn'
-                    }`}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Category</label>
+                <div className="relative">
+                  <select
+                    value={editAppCategory}
+                    onChange={(e) => setEditAppCategory(e.target.value as AppCategory)}
+                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
                   >
-                    Free
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditAppIsPaid(true)}
-                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                      editAppIsPaid ? 'install-btn border-indigo-700/60' : 'secondary-btn'
-                    }`}
-                  >
-                    Paid
-                  </button>
+                    {APP_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Visibility</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'public', label: 'Public', Icon: Globe },
-                      { id: 'supporters', label: 'Supporters', Icon: Users },
-                      { id: 'private', label: 'Private', Icon: Lock },
-                    ] as const
-                  ).map(({ id, label, Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setEditAppVisibility(id)}
-                      className={`min-h-[42px] px-2 rounded-full text-[11px] sm:text-xs font-bold border-[1.5px] inline-flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-95 ${
-                        editAppVisibility === id
-                          ? 'bg-[#0266b8] border-[#014f8f] text-white'
-                          : 'secondary-btn'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Pricing</label>
+                <div className="relative">
+                  <select
+                    value={editAppIsPaid ? 'paid' : 'free'}
+                    onChange={(e) => setEditAppIsPaid(e.target.value === 'paid')}
+                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+                  >
+                    <option value="free">Free</option>
+                    <option value="paid">Paid</option>
+                  </select>
+                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
-                <p className="text-[11px] text-slate-500 leading-snug">
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Visibility</label>
+                <div className="relative">
+                  <select
+                    value={editAppVisibility === 'supporters' ? 'unlisted' : editAppVisibility}
+                    onChange={(e) => setEditAppVisibility(e.target.value as AppVisibility)}
+                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+                  >
+                    <option value="public">Public — Everyone</option>
+                    <option value="unlisted">Unlisted — Supporters Only</option>
+                    <option value="private">Private — Only You</option>
+                  </select>
+                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
                   {editAppVisibility === 'public'
                     ? 'Visible to everyone in Novexa Store.'
-                    : editAppVisibility === 'supporters'
+                    : editAppVisibility === 'unlisted' || editAppVisibility === 'supporters'
                       ? 'Visible only to users who support your channel.'
                       : 'Only you can open this app. Your own plays and usage time do not count toward monetization.'}
                 </p>
@@ -659,6 +668,31 @@ export function CreatorStudio({
                   placeholder="Describe your studio..."
                   className="w-full p-3.5 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">
+                  Country (sets earnings currency)
+                </label>
+                <div className="relative">
+                  <select
+                    value={editCountry}
+                    onChange={(e) => setEditCountry(e.target.value)}
+                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+                  >
+                    <option value="">Select Country</option>
+                    {editCountry &&
+                      !COUNTRY_CURRENCY_OPTIONS.some(
+                        (opt) => opt.country.toLowerCase() === editCountry.toLowerCase()
+                      ) && <option value={editCountry}>{editCountry}</option>}
+                    {COUNTRY_CURRENCY_OPTIONS.map((opt) => (
+                      <option key={opt.country} value={opt.country}>
+                        {opt.country} ({opt.code} · {opt.symbol.trim()})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
 
               <button
@@ -890,8 +924,8 @@ export function CreatorStudio({
                     />
                     <div className="min-w-0">
                       <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
-                      <p className="text-xs text-slate-600 tabular-nums capitalize">
-                        {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {app.visibility || 'public'}
+                      <p className="text-xs text-slate-600 tabular-nums">
+                        {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {getVisibilityLabel(app.visibility)}
                       </p>
                     </div>
                   </div>
@@ -1072,76 +1106,57 @@ export function CreatorStudio({
             className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
           />
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {APP_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`min-h-[44px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                  category === cat
-                    ? 'bg-[#0266b8] border-[#014f8f] text-white'
-                    : 'secondary-btn'
-                }`}
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-700">Category</label>
+            <div className="relative">
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as AppCategory)}
+                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
               >
-                {cat}
-              </button>
-            ))}
+                {APP_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700">Pricing</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPaid(false)}
-                className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                  !isPaid ? 'emerald-btn border-emerald-700/60' : 'secondary-btn'
-                }`}
+            <div className="relative">
+              <select
+                value={isPaid ? 'paid' : 'free'}
+                onChange={(e) => setIsPaid(e.target.value === 'paid')}
+                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
               >
-                Free
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPaid(true)}
-                className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                  isPaid ? 'install-btn border-indigo-700/60' : 'secondary-btn'
-                }`}
-              >
-                Paid
-              </button>
+                <option value="free">Free</option>
+                <option value="paid">Paid</option>
+              </select>
+              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700">Visibility</label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'public', label: 'Public', Icon: Globe },
-                  { id: 'supporters', label: 'Supporters', Icon: Users },
-                  { id: 'private', label: 'Private', Icon: Lock },
-                ] as const
-              ).map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setVisibility(id)}
-                  className={`min-h-[42px] px-2 rounded-full text-[11px] sm:text-xs font-bold border-[1.5px] inline-flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-95 ${
-                    visibility === id
-                      ? 'bg-[#0266b8] border-[#014f8f] text-white'
-                      : 'secondary-btn'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              ))}
+            <div className="relative">
+              <select
+                value={visibility === 'supporters' ? 'unlisted' : visibility}
+                onChange={(e) => setVisibility(e.target.value as AppVisibility)}
+                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+              >
+                <option value="public">Public — Everyone</option>
+                <option value="unlisted">Unlisted — Supporters Only</option>
+                <option value="private">Private — Only You</option>
+              </select>
+              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
             </div>
-            <p className="text-[11px] text-slate-500 leading-snug">
+            <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
               {visibility === 'public'
                 ? 'Visible to everyone in Novexa Store.'
-                : visibility === 'supporters'
+                : visibility === 'unlisted' || visibility === 'supporters'
                   ? 'Visible only to users who support your channel.'
                   : 'Only you can open this app. Your own plays and usage time do not count toward monetization.'}
             </p>
@@ -1432,15 +1447,16 @@ export function CreatorStudio({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
-                      <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                      Estimated Earnings
+                      <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+                      Estimated Earnings · {earningsCurrency.code}
                     </p>
                     <p className="font-sans text-3xl sm:text-4xl font-bold text-[#0f172a] tabular-nums mt-1">
-                      ${estimatedEarnings.toFixed(2)}
+                      {earningsCurrency.symbol}
+                      {estimatedEarnings.toFixed(2)}
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
-                      Revenue tracking is ready. Future ad, sponsor, and creator payouts will appear
-                      here automatically.
+                      Revenue tracking is ready in your channel currency ({earningsCurrency.code}).
+                      Future ad, sponsor, and creator payouts will appear here automatically.
                     </p>
                   </div>
                   <div className="h-10 w-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">

@@ -50,6 +50,7 @@ import {
   slugifyAppName,
 } from './services/novexStoreService';
 import {
+  APP_CATEGORIES,
   AppCategory,
   AppReport,
   AppVisibility,
@@ -58,6 +59,7 @@ import {
   Channel,
   ChannelAppeal,
   ChannelJoiner,
+  getVisibilityLabel,
   GuidelineKey,
   GuidelineState,
   isAppVisibleToViewer,
@@ -699,6 +701,7 @@ export default function App() {
       name: string;
       description: string;
       logoUrl: string;
+      category?: AppCategory;
       isPaid?: boolean;
       visibility?: AppVisibility;
     }
@@ -741,7 +744,7 @@ export default function App() {
 
   const handleUpdateChannelDetails = async (
     channelId: string,
-    patch: { name: string; description: string; logoUrl: string }
+    patch: { name: string; description: string; logoUrl: string; country?: string }
   ) => {
     try {
       const target = channels.find((c) => c.id === channelId);
@@ -1263,10 +1266,10 @@ export default function App() {
                           officialDtc={isOfficialCompanyDtcChannel(ch)}
                         />
                       </button>
-                      <p className="text-xs text-slate-500 mt-0.5 capitalize">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         {deepLinkApp.category}
                         {(deepLinkApp.visibility || 'public') !== 'public'
-                          ? ` · ${deepLinkApp.visibility}`
+                          ? ` · ${getVisibilityLabel(deepLinkApp.visibility)}`
                           : ''}
                       </p>
                     </div>
@@ -1708,8 +1711,8 @@ export default function App() {
                 </div>
 
                 {toolApps.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pb-1">
-                    {(['All', 'Tools', 'Utility', 'Productivity'] as const).map((cat) => (
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {(['All', ...APP_CATEGORIES.filter((c) => c !== 'Games')] as const).map((cat) => (
                       <button
                         key={cat}
                         type="button"

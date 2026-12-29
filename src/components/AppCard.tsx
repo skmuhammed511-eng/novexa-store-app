@@ -10,6 +10,7 @@ import {
 import { getHighestBadge } from '../data/badges';
 import {
   Channel,
+  getVisibilityLabel,
   isOfficialCompanyDtcChannel,
   StoreApp,
 } from '../types/store';
@@ -174,7 +175,7 @@ export function AppCard({
                   ) : (
                     <Users className="h-2.5 w-2.5" />
                   )}
-                  {visibility === 'private' ? 'Private' : 'Supporters'}
+                  {getVisibilityLabel(visibility)}
                 </span>
               )}
             </div>
@@ -301,9 +302,9 @@ export function AppCard({
                   <p className="font-sans text-xs font-semibold text-[#0284c7] truncate">
                     LCC: {app.channelHandle}
                   </p>
-                  <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 capitalize">
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                     <Globe className="h-3 w-3 shrink-0" />
-                    {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {visibility}
+                    {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {getVisibilityLabel(visibility)}
                   </p>
                 </div>
               </div>

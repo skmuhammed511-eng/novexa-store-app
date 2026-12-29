@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Eye,
   Flag,
@@ -47,11 +48,13 @@ import {
   APP_CATEGORIES,
   AppCategory,
   AppReport,
+  AppVisibility,
   areAllGuidelinesViolated,
   CHANNEL_CATEGORIES,
   Channel,
   ChannelAppeal,
   DEFAULT_GUIDELINES,
+  getVisibilityLabel,
   GUIDELINE_LABELS,
   GuidelineKey,
   GuidelineState,
@@ -173,6 +176,8 @@ export function OwnerStudio({
   const [pubUrl, setPubUrl] = useState('');
   const [pubLogo, setPubLogo] = useState('');
   const [pubCategory, setPubCategory] = useState<AppCategory>('Tools');
+  const [pubIsPaid, setPubIsPaid] = useState(false);
+  const [pubVisibility, setPubVisibility] = useState<AppVisibility>('public');
   const [pubDesc, setPubDesc] = useState('');
   const [pubSubmitting, setPubSubmitting] = useState(false);
 
@@ -350,6 +355,8 @@ export function OwnerStudio({
           logoUrl: pubLogo,
           category: pubCategory,
           description: pubDesc,
+          isPaid: pubIsPaid,
+          visibility: pubVisibility,
           channelId: selectedPubChannel.id,
           channelName: selectedPubChannel.name,
           channelHandle: selectedPubChannel.handle,
@@ -360,6 +367,8 @@ export function OwnerStudio({
       setPubUrl('');
       setPubLogo('');
       setPubDesc('');
+      setPubIsPaid(false);
+      setPubVisibility('public');
       onToast(`Published live under ${selectedPubChannel.handle}!`);
       setTab('apps');
     } catch {
@@ -576,10 +585,10 @@ export function OwnerStudio({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-500 capitalize">
+                      <p className="text-xs text-slate-500">
                         {app.category} · {app.channelHandle} ·{' '}
-                        <strong className="text-[#0f172a]">{app.status}</strong> ·{' '}
-                        {app.visibility || 'public'}
+                        <strong className="text-[#0f172a] capitalize">{app.status}</strong> ·{' '}
+                        {getVisibilityLabel(app.visibility)}
                       </p>
                       <p className="font-sans text-[11px] text-[#0284c7] truncate mt-0.5">
                         {app.url}
@@ -775,21 +784,53 @@ export function OwnerStudio({
                   className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
                 />
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {APP_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setPubCategory(cat)}
-                      className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
-                        pubCategory === cat
-                          ? 'bg-[#0266b8] border-[#014f8f] text-white'
-                          : 'secondary-btn'
-                      }`}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Category</label>
+                  <div className="relative">
+                    <select
+                      value={pubCategory}
+                      onChange={(e) => setPubCategory(e.target.value as AppCategory)}
+                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
                     >
-                      {cat}
-                    </button>
-                  ))}
+                      {APP_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Pricing</label>
+                  <div className="relative">
+                    <select
+                      value={pubIsPaid ? 'paid' : 'free'}
+                      onChange={(e) => setPubIsPaid(e.target.value === 'paid')}
+                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+                    >
+                      <option value="free">Free</option>
+                      <option value="paid">Paid</option>
+                    </select>
+                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Visibility</label>
+                  <div className="relative">
+                    <select
+                      value={pubVisibility}
+                      onChange={(e) => setPubVisibility(e.target.value as AppVisibility)}
+                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
+                    >
+                      <option value="public">Public — Everyone</option>
+                      <option value="unlisted">Unlisted — Supporters Only</option>
+                      <option value="private">Private — Only You</option>
+                    </select>
+                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  </div>
                 </div>
 
                 <textarea

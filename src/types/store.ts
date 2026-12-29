@@ -1,6 +1,20 @@
-export type AppCategory = 'Tools' | 'Utility' | 'Productivity' | 'Games';
+export type AppCategory =
+  | 'Tools'
+  | 'Games'
+  | 'Video Player'
+  | 'Music & Audio'
+  | 'Utility'
+  | 'Productivity'
+  | 'Education'
+  | 'Social'
+  | 'Photo & Design'
+  | 'Shopping'
+  | 'News'
+  | 'Entertainment'
+  | 'Finance'
+  | 'Other';
 export type AppStatus = 'pending' | 'approved' | 'rejected';
-export type AppVisibility = 'public' | 'supporters' | 'private';
+export type AppVisibility = 'public' | 'unlisted' | 'supporters' | 'private';
 export type LanguageCode =
   | 'en'
   | 'bn'
@@ -269,10 +283,102 @@ export const CHANNEL_CATEGORIES = [
 
 export const APP_CATEGORIES: AppCategory[] = [
   'Tools',
+  'Games',
+  'Video Player',
+  'Music & Audio',
   'Utility',
   'Productivity',
-  'Games',
+  'Education',
+  'Social',
+  'Photo & Design',
+  'Shopping',
+  'News',
+  'Entertainment',
+  'Finance',
+  'Other',
 ];
+
+export interface CountryCurrencyInfo {
+  country: string;
+  symbol: string;
+  code: string;
+}
+
+export const COUNTRY_CURRENCY_OPTIONS: CountryCurrencyInfo[] = [
+  { country: 'India', symbol: '₹', code: 'INR' },
+  { country: 'Bangladesh', symbol: '৳', code: 'BDT' },
+  { country: 'United States', symbol: '$', code: 'USD' },
+  { country: 'United Kingdom', symbol: '£', code: 'GBP' },
+  { country: 'Pakistan', symbol: 'Rs', code: 'PKR' },
+  { country: 'Canada', symbol: 'CA$', code: 'CAD' },
+  { country: 'Australia', symbol: 'A$', code: 'AUD' },
+  { country: 'Germany', symbol: '€', code: 'EUR' },
+  { country: 'France', symbol: '€', code: 'EUR' },
+  { country: 'Spain', symbol: '€', code: 'EUR' },
+  { country: 'Italy', symbol: '€', code: 'EUR' },
+  { country: 'Japan', symbol: '¥', code: 'JPY' },
+  { country: 'United Arab Emirates', symbol: 'AED ', code: 'AED' },
+  { country: 'Saudi Arabia', symbol: 'SAR ', code: 'SAR' },
+  { country: 'Singapore', symbol: 'S$', code: 'SGD' },
+  { country: 'Malaysia', symbol: 'RM', code: 'MYR' },
+  { country: 'Indonesia', symbol: 'Rp', code: 'IDR' },
+  { country: 'Brazil', symbol: 'R$', code: 'BRL' },
+  { country: 'Nepal', symbol: 'रू', code: 'NPR' },
+  { country: 'Sri Lanka', symbol: 'Rs', code: 'LKR' },
+];
+
+const COUNTRY_CURRENCY_MAP: { aliases: string[]; symbol: string; code: string }[] = [
+  { aliases: ['india', 'in', 'bharat', 'ভারত', 'भारत'], symbol: '₹', code: 'INR' },
+  { aliases: ['bangladesh', 'bd', 'বাংলাদেশ'], symbol: '৳', code: 'BDT' },
+  { aliases: ['united states', 'usa', 'us', 'america', 'united states of america'], symbol: '$', code: 'USD' },
+  { aliases: ['united kingdom', 'uk', 'gb', 'great britain', 'england'], symbol: '£', code: 'GBP' },
+  { aliases: ['pakistan', 'pk', 'پاکستان'], symbol: 'Rs', code: 'PKR' },
+  { aliases: ['canada', 'ca'], symbol: 'CA$', code: 'CAD' },
+  { aliases: ['australia', 'au'], symbol: 'A$', code: 'AUD' },
+  {
+    aliases: ['germany', 'de', 'france', 'fr', 'spain', 'es', 'italy', 'it', 'netherlands', 'nl', 'portugal', 'pt', 'belgium', 'be', 'ireland', 'ie', 'austria', 'at', 'europe', 'eu'],
+    symbol: '€',
+    code: 'EUR',
+  },
+  { aliases: ['japan', 'jp'], symbol: '¥', code: 'JPY' },
+  { aliases: ['united arab emirates', 'uae', 'ae', 'dubai'], symbol: 'AED ', code: 'AED' },
+  { aliases: ['saudi arabia', 'ksa', 'sa'], symbol: 'SAR ', code: 'SAR' },
+  { aliases: ['singapore', 'sg'], symbol: 'S$', code: 'SGD' },
+  { aliases: ['malaysia', 'my'], symbol: 'RM', code: 'MYR' },
+  { aliases: ['indonesia', 'id'], symbol: 'Rp', code: 'IDR' },
+  { aliases: ['brazil', 'br', 'brasil'], symbol: 'R$', code: 'BRL' },
+  { aliases: ['nepal', 'np', 'नेपाल'], symbol: 'रू', code: 'NPR' },
+  { aliases: ['sri lanka', 'lk', 'srilanka'], symbol: 'Rs', code: 'LKR' },
+  { aliases: ['philippines', 'ph'], symbol: '₱', code: 'PHP' },
+  { aliases: ['turkey', 'tr'], symbol: '₺', code: 'TRY' },
+  { aliases: ['nigeria', 'ng'], symbol: '₦', code: 'NGN' },
+  { aliases: ['south africa', 'za'], symbol: 'R', code: 'ZAR' },
+  { aliases: ['south korea', 'korea', 'kr'], symbol: '₩', code: 'KRW' },
+  { aliases: ['china', 'cn'], symbol: '¥', code: 'CNY' },
+];
+
+export function getCurrencyForCountry(
+  country?: string,
+  isCompanyDtc = false
+): { symbol: string; code: string } {
+  const normalized = (country || '').trim().toLowerCase();
+  if ((!normalized || normalized === 'global') && isCompanyDtc) {
+    return { symbol: '₹', code: 'INR' };
+  }
+  if (normalized) {
+    const matched = COUNTRY_CURRENCY_MAP.find((entry) =>
+      entry.aliases.some((alias) => alias === normalized || (alias.length >= 4 && normalized.includes(alias)))
+    );
+    if (matched) return { symbol: matched.symbol, code: matched.code };
+  }
+  return { symbol: '$', code: 'USD' };
+}
+
+export function getVisibilityLabel(vis?: AppVisibility): 'Public' | 'Unlisted' | 'Private' {
+  if (vis === 'private') return 'Private';
+  if (vis === 'unlisted' || vis === 'supporters') return 'Unlisted';
+  return 'Public';
+}
 
 export const DEFAULT_GUIDELINES: AccountGuidelines = {
   spamFakeEngagement: 'none',
@@ -427,7 +533,7 @@ export function containsReservedBrandTerm(value: string): boolean {
 /**
  * Checks whether a published app is visible to the current viewer based on its visibility setting:
  * - 'public' (or undefined): everyone
- * - 'supporters': channel owner, Owner Studio, or users who support the channel
+ * - 'unlisted' (or legacy 'supporters'): channel owner, Owner Studio, or users who support the channel
  * - 'private': strictly channel owner (and Owner Studio)
  */
 export function isAppVisibleToViewer(
@@ -442,7 +548,7 @@ export function isAppVisibleToViewer(
   const vis: AppVisibility = app.visibility || 'public';
   if (vis === 'public') return true;
   if (vis === 'private') return false;
-  // 'supporters'
+  // 'unlisted' / legacy 'supporters'
   if (!viewerUserId || !channel) return false;
   return Boolean(channel.supportedBy?.includes(viewerUserId));
 }

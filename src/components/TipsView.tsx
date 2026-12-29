@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
+  Bookmark,
   CheckCircle2,
   ChevronDown,
+  Compass,
   Globe,
   Heart,
+  Layers,
   Play,
   ShieldAlert,
   ShieldCheck,
@@ -18,18 +21,24 @@ import { LANGUAGE_OPTIONS } from '../i18n/translations';
 import { APPEALS_EMAIL } from '../lib/firebase';
 import { GUIDELINE_LABELS, LanguageCode } from '../types/store';
 
+interface TipSection {
+  id: string;
+  title: string;
+  paragraphs: string[];
+}
+
 interface TipsCopy {
   heading: string;
   subheading: string;
   langLabel: string;
   listen: string;
   stop: string;
-  sections: {
-    id: string;
-    title: string;
-    paragraphs: string[];
-  }[];
+  visitorGroupLabel: string;
+  creatorGroupLabel: string;
+  visitorSections: TipSection[];
+  creatorSections: TipSection[];
   guidelinesTitle: string;
+  guidelinesLead: string;
   badgesTitle: string;
   badgesSub: string;
   createBtn: string;
@@ -39,43 +48,74 @@ interface TipsCopy {
 const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   en: {
     heading: 'Guide & Help Center',
-    subheading: 'Independent guide for Novexa Store visitors and creators.',
+    subheading: 'Simple guide for Novexa Store visitors first, then channels and creators.',
     langLabel: 'Tips Language',
     listen: 'Listen',
     stop: 'Stop',
-    sections: [
+    visitorGroupLabel: 'For Visitors & Profiles',
+    creatorGroupLabel: 'For Channels & Creators',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'How Novexa Store & Auto Play Work',
+        title: 'How to Browse & Use Auto Play',
         paragraphs: [
-          'Browse approved web apps and games across Store, Apps, and Games. Tap Auto Play to launch any release immediately inside the built-in viewer without installing anything.',
-          'If a third-party website blocks embedding, tap Open in New Tab inside the viewer bar. Real session time accumulates automatically toward lifetime creator monetization.',
+          'Explore approved web apps and games across Store, Apps, and Games. Tap any card to view details, or press and hold a card for a quick preview.',
+          'Tap Auto Play to launch apps instantly inside the viewer without installing anything. If a website blocks embedding, tap Open in New Tab inside the viewer bar.',
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'How to Save & Star, Share & Rate Apps',
+        paragraphs: [
+          'Tap the Save bookmark button with the star icon on any app card or detail page to keep it in your Profile saved list. It turns green when saved, and you can tap it again anytime to remove it.',
+          'Use the Share button to send an app link to friends, and tap 1 to 5 stars on the app detail page to rate releases honestly for everyone.',
         ],
       },
       {
         id: 'support',
-        title: 'Channel Support & LCC License Tags',
+        title: 'How to Support Channels, Join & Use LCC Tags',
         paragraphs: [
-          'Every app displays a clickable LCC: @Handle license tag below its name. Tap it to visit the studio Public Channel Page, view its verification and Monetized Creator badge, and tap the pink SUPPORT button (one support per user per channel).',
+          'Every app displays a clickable LCC: @Handle tag below its name. Tap it to open the creator public channel, view their badges, or quickly copy the handle.',
+          'Tap the pink SUPPORT button to follow and unlock any Unlisted apps shared for supporters (one support per user per channel). For monetized channels, you can also tap Join.',
         ],
       },
+      {
+        id: 'profile-explore',
+        title: 'Search, Explore Links, Notifications & Safety',
+        paragraphs: [
+          'Use the top search icon to find apps or channels quickly, and tap the compass icon on the Store category strip to open official Novexa links.',
+          'Your Profile tab holds your saved apps, account settings, and channel option. Tapping the Bell icon opens notifications and clears the red dot automatically. If you ever find a broken or unsafe link, tap Report inside the app detail page.',
+        ],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '1-Device-1-Channel Rule & Simple Setup',
         paragraphs: [
-          'To keep creator spaces authentic and fair, each device can create at most one channel. Open the top-right three-line Menu Drawer and tap Create a Channel to get started in three quick steps without needing a Novexa Mail login.',
+          'To keep creator spaces fair and authentic, each device can create at most one channel. Open the Menu Drawer or your Profile tab and tap Create a Channel to get started in three quick steps.',
+        ],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'Publishing Apps: Categories & Visibility',
+        paragraphs: [
+          'Choose the best category (such as Tools, Games, Video Player, Music & Audio, Utility, Education, Social, Shopping, and more) from the single-line dropdown menu when publishing.',
+          'Set app visibility anytime between Public (everyone can see it), Unlisted (only users who support your channel can see it), or Private (only you can see it; your own plays and usage time do not count toward monetization). You can edit name, logo, description, category, pricing, and visibility later — only the published link stays locked.',
         ],
       },
       {
         id: 'monetization',
         title: '4 Monetization Criteria (Lifetime 20 Hours)',
         paragraphs: [
-          'Novexa Store tracks four requirements with zero expiry day limits: 1) 300 Supporters, 2) 1,000 Unique User Auto Plays or 3,000 Total clicks, 3) 20 Hours (1,200 minutes) of lifetime App Usage Time, and 4) all 5 Community Guidelines showing green None.',
-          'Once all four criteria turn green, the Join Partner Program button unlocks automatically inside Creator Studio.',
+          'Novexa Store tracks four lifetime requirements with zero expiry limits: 1) 300 Supporters, 2) 1,000 Unique User Auto Plays or 3,000 Total clicks, 3) 20 Hours (1,200 minutes) of lifetime App Usage Time, and 4) all 5 Community Guidelines showing green None.',
+          'Once all four criteria turn green, Join Partner Program unlocks inside Creator Studio, and estimated earnings are shown in your channel country currency.',
         ],
       },
     ],
     guidelinesTitle: '5 Community Guidelines, Auto-Suspend & Appeals',
+    guidelinesLead:
+      'All 5 guidelines must remain green None. If all 5 receive active warnings or flags, the channel is automatically suspended and can appeal directly to',
     badgesTitle: '10-Stage, 150-Badge Verification System',
     badgesSub: '100 Supporters unlocks Badge #1 (Black Checkmark); 300+ unlocks Badges #2–#150 up to 3 Crore (30M).',
     createBtn: 'Create a Channel',
@@ -83,31 +123,60 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   bn: {
     heading: 'গাইড ও হেল্প সেন্টার',
-    subheading: 'Novexa Store-এর দর্শক ও ক্রিয়েটরদের জন্য স্বতন্ত্র গাইড।',
+    subheading: 'প্রথমে সাধারণ দর্শক ও প্রোফাইলের নিয়মাবলি, এবং শেষে চ্যানেল ও ক্রিয়েটর গাইড।',
     langLabel: 'টিপসের ভাষা',
     listen: 'শুনুন',
     stop: 'থামান',
-    sections: [
+    visitorGroupLabel: 'সাধারণ দর্শক ও প্রোফাইলের জন্য',
+    creatorGroupLabel: 'চ্যানেল ও ক্রিয়েটরদের জন্য',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store ও Auto Play কীভাবে কাজ করে',
+        title: 'অ্যাপ ব্রাউজ ও Auto Play ব্যবহারের নিয়ম',
         paragraphs: [
-          'Store, Apps এবং Games ট্যাব থেকে যেকোনো অনুমোদিত ওয়েব অ্যাপ বা গেম ব্রাউজ করুন। ডাউনলোড বা ইনস্টল ছাড়াই সরাসরি অ্যাপের ভেতরে চালাতে Auto Play বাটনে ট্যাপ করুন।',
-          'কোনো ওয়েবসাইট এম্বেড ব্লক করলে ভিউয়ার বার থেকে Open in New Tab ব্যবহার করুন। আপনার প্রকৃত ব্যবহারের সময় ক্রিয়েটরের লাইফটাইম মনিটাইজেশনে যুক্ত হয়।',
+          'Store, Apps এবং Games ট্যাব থেকে যেকোনো অনুমোদিত ওয়েব অ্যাপ বা গেম ব্রাউজ করুন। বিস্তারিত দেখতে কার্ডে ট্যাপ করুন, অথবা দ্রুত প্রিভিউ দেখতে কার্ডে কিছুক্ষণ চেপে ধরে রাখুন।',
+          'ইনস্টল ছাড়াই সরাসরি চালাতে Auto Play বাটনে ট্যাপ করুন। কোনো ওয়েবসাইট এম্বেড ব্লক করলে ভিউয়ার বার থেকে Open in New Tab ব্যবহার করুন।',
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, শেয়ার ও রেটিং দেওয়ার নিয়ম',
+        paragraphs: [
+          'যেকোনো অ্যাপ কার্ড বা ডিটেইল পেজে তারকা (Star) যুক্ত সেভ বাটনে ট্যাপ করলে অ্যাপটি আপনার Profile-এর সেভ তালিকায় যুক্ত হবে। সেভ হলে আইকনটি সবুজ দেখাবে এবং আবার ট্যাপ করলে তালিকা থেকে বাদ যাবে।',
+          'বন্ধুদের পাঠাতে Share বাটন ব্যবহার করুন এবং অ্যাপের মান জানাতে ডিটেইল পেজ থেকে ১ থেকে ৫ স্টার রেটিং দিন।',
         ],
       },
       {
         id: 'support',
-        title: 'চ্যানেল সাপোর্ট ও LCC লাইসেন্স ট্যাগ',
+        title: 'চ্যানেল সাপোর্ট, জয়েন ও LCC ট্যাগ ব্যবহার',
         paragraphs: [
-          'প্রতিটি অ্যাপের নামের নিচে LCC: @Handle ট্যাগ থাকে। এতে ক্লিক করে ক্রিয়েটরের পাবলিক চ্যানেলে যান এবং বড় গোলাপি SUPPORT বাটনে ট্যাপ করে সাপোর্ট দিন (প্রতি ইউজার প্রতি চ্যানেলে ১ বার)।',
+          'প্রতিটি অ্যাপের নামের নিচে LCC: @Handle ট্যাগ থাকে। এতে ট্যাপ করে ক্রিয়েটরের পাবলিক চ্যানেলে যান, ব্যাজ দেখুন অথবা হ্যান্ডেলটি সহজে কপি করুন।',
+          'গোলাপি SUPPORT বাটনে ট্যাপ করে চ্যানেলকে সাপোর্ট দিন এবং সাপোর্টারদের জন্য রাখা Unlisted অ্যাপগুলো দেখুন (প্রতি ইউজার প্রতি চ্যানেলে ১ বার)। মনিটাইজড চ্যানেলে চাইলে Join-ও করতে পারবেন।',
         ],
       },
+      {
+        id: 'profile-explore',
+        title: 'সার্চ, এক্সপ্লোর লিংক, নোটিফিকেশন ও সেফটি',
+        paragraphs: [
+          'উপরের সার্চ আইকন দিয়ে দ্রুত অ্যাপ বা চ্যানেল খুঁজুন এবং Store ক্যাটাগরি বারের বাঁ পাশের কম্পাস আইকনে ট্যাপ করে অফিসিয়াল লিংকগুলো দেখুন।',
+          'Profile ট্যাবে আপনার সেভ করা অ্যাপ ও অ্যাকাউন্ট সেটিংস পাবেন। ঘণ্টার (Bell) আইকনে ট্যাপ করলে নোটিফিকেশন খুলবে এবং লাল ডটটি চলে যাবে। কোনো লিংক খারাপ মনে হলে ডিটেইল পেজ থেকে Report করুন।',
+        ],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: 'প্রতি ডিভাইসে ১টি চ্যানেল নিয়ম',
         paragraphs: [
-          'প্ল্যাটফর্মের মান বজায় রাখতে একটি ডিভাইস থেকে সর্বোচ্চ ১টি চ্যানেলই তৈরি করা যায়। ডানদিকের থ্রি-লাইন মেনু খুলে Create a Channel বাটনে ট্যাপ করে ৩টি সহজ ধাপে চ্যানেল তৈরি করুন।',
+          'প্ল্যাটফর্মের মান বজায় রাখতে একটি ডিভাইস থেকে সর্বোচ্চ ১টি চ্যানেলই তৈরি করা যায়। মেনু ড্রয়ার বা Profile ট্যাব থেকে Create a Channel বাটনে ট্যাপ করে ৩টি সহজ ধাপে চ্যানেল তৈরি করুন।',
+        ],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'অ্যাপ পাবলিশ: ক্যাটাগরি ও ভিজিবিলিটি নিয়ম',
+        paragraphs: [
+          'পাবলিশ করার সময় ড্রপডাউন তালিকা থেকে সঠিক ক্যাটাগরি (Tools, Games, Video Player, Music & Audio, Utility, Education, Social, Shopping ইত্যাদি) বেছে নিন।',
+          'ভিজিবিলিটি ড্রপডাউন থেকে Public (সবার জন্য), Unlisted (শুধু আপনার চ্যানেল সাপোর্টারদের জন্য) বা Private (শুধু নিজের জন্য; নিজের খেলা বা ব্যবহারের সময় মনিটাইজেশনে যুক্ত হয় না) বেছে নিন। পরে নাম, লোগো, বিবরণ, ক্যাটাগরি, ফ্রি/পেইড ও ভিজিবিলিটি এডিট করা গেলেও মূল লিংকটি পরিবর্তন করা যায় না।',
         ],
       },
       {
@@ -115,11 +184,13 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
         title: '৪টি মনিটাইজেশন শর্ত (লাইফটাইম ২০ ঘণ্টা)',
         paragraphs: [
           'কোনো সময়ের সীমা ছাড়াই লাইফটাইম ৪টি শর্ত পূরণ হলে মনিটাইজেশন চালু হয়: ১) ৩০০ সাপোর্টার, ২) ১,০০০ ইউনিক ইউজার বা ৩,০০০ মোট Auto Play, ৩) ২০ ঘণ্টা (১,২০০ মিনিট) অ্যাপ ব্যবহারের সময় এবং ৪) ৫টি কমিউনিটি গাইডলাইন সবুজ None থাকা।',
-          'সব শর্ত পূরণ হলেই Creator Studio-তে Join Partner Program বাটনটি স্বয়ংক্রিয়ভাবে আনলক হয়ে যায়।',
+          'সব শর্ত পূরণ হলেই Creator Studio-তে Join Partner Program বাটনটি আনলক হবে এবং আপনার চ্যানেলের দেশের মুদ্রায় (যেমন ভারতের জন্য ₹, বাংলাদেশের জন্য ৳, আমেরিকার জন্য $) আনুমানিক আয় দেখা যাবে।',
         ],
       },
     ],
     guidelinesTitle: '৫টি কমিউনিটি গাইডলাইন, অটো-সাসপেন্ড ও আপিল',
+    guidelinesLead:
+      '৫টি গাইডলাইন সবসময় সবুজ None থাকতে হবে। ৫টিতেই ওয়ার্নিং বা ফ্ল্যাগ এলে চ্যানেল স্বয়ংক্রিয়ভাবে সাসপেন্ড হবে এবং আপিল করা যাবে এই ইমেইলে:',
     badgesTitle: '১০ ধাপের ১৫০টি ভেরিফিকেশন ব্যাজ সিস্টেম',
     badgesSub: '১০০ সাপোর্টারে ব্যাজ #১ (কালো টিক); ৩০০+ সাপোর্টারে ব্যাজ #২ থেকে #১৫০ (৩ কোটি পর্যন্ত)।',
     createBtn: 'চ্যানেল তৈরি করুন',
@@ -127,43 +198,73 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   hi: {
     heading: 'गाइड और सहायता केंद्र',
-    subheading: 'Novexa Store के विज़िटर्स और क्रिएटर्स के लिए स्वतंत्र गाइड।',
+    subheading: 'पहले दर्शकों और प्रोफ़ाइल के टिप्स, और अंत में चैनल व क्रिएटर गाइड।',
     langLabel: 'टिप्स भाषा',
     listen: 'सुनें',
     stop: 'रोकें',
-    sections: [
+    visitorGroupLabel: 'दर्शकों और प्रोफ़ाइल के लिए',
+    creatorGroupLabel: 'चैनल और क्रिएटर्स के लिए',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store और Auto Play कैसे काम करते हैं',
+        title: 'ब्राउज़ करें और Auto Play उपयोग करें',
         paragraphs: [
-          'Store, Apps और Games में स्वीकृत वेब ऐप्स और गेम्स ब्राउज़ करें। बिना कुछ डाउनलोड या इंस्टॉल किए सीधे इन-ऐप व्यूअर में चलाने के लिए Auto Play दबाएँ।',
-          'यदि कोई बाहरी साइट एम्बेडिंग ब्लॉक करती है, तो व्यूअर में Open in New Tab का उपयोग करें। वास्तविक उपयोग समय क्रिएटर के लाइफ़टाइम मोनेटाइज़ेशन में जुड़ता है।',
+          'Store, Apps और Games में स्वीकृत वेब ऐप्स और गेम्स देखें। विवरण के लिए टैप करें या त्वरित प्रीव्यू के लिए कार्ड को दबाकर रखें।',
+          'बिना कुछ इंस्टॉल किए तुरंत चलाने के लिए Auto Play दबाएँ। यदि कोई साइट एम्बेडिंग ब्लॉक करे तो Open in New Tab का उपयोग करें।',
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, शेयर और रेटिंग कैसे दें',
+        paragraphs: [
+          'किसी भी ऐप कार्ड या डिटेल पेज पर स्टार वाले सेव बटन को दबाएँ। सेव होने पर यह हरा हो जाता है और Profile की सेव सूची में जुड़ जाता है।',
+          'दोस्तों को भेजने के लिए Share बटन और 1 से 5 स्टार रेटिंग के लिए डिटेल पेज उपयोग करें।',
         ],
       },
       {
         id: 'support',
-        title: 'चैनल सपोर्ट और LCC लाइसेंस टैग',
+        title: 'चैनल सपोर्ट, जॉइन और LCC टैग',
         paragraphs: [
-          'हर ऐप के नीचे क्लिक करने योग्य LCC: @Handle टैग दिखता है। क्रिएटर का पब्लिक चैनल देखने और गुलाबी SUPPORT बटन दबाने के लिए उस पर टैप करें (प्रति यूज़र प्रति चैनल 1 सपोर्ट)।',
+          'हर ऐप के नीचे क्लिक करने योग्य LCC: @Handle टैग दिखता है। क्रिएटर का पब्लिक चैनल देखने और गुलाबी SUPPORT बटन दबाने के लिए टैप करें।',
+          'सपोर्ट करने से Unlisted ऐप्स खुल जाते हैं। मोनेटाइज़्ड चैनल पर आप Join भी कर सकते हैं।',
         ],
       },
+      {
+        id: 'profile-explore',
+        title: 'खोज, एक्सप्लोर लिंक, सूचनाएं और सुरक्षा',
+        paragraphs: [
+          'ऊपर के सर्च आइकन से ऐप्स/चैनल खोजें और कंपास आइकन से आधिकारिक Novexa लिंक देखें।',
+          'घंटी (Bell) आइकन दबाने पर लाल डॉट हट जाता है। कोई भी असुरक्षित लिंक मिलने पर Report करें।',
+        ],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '1-डिवाइस-1-चैनल नियम',
         paragraphs: [
-          'निष्पक्षता के लिए प्रत्येक डिवाइस केवल 1 चैनल बना सकता है। दाईं ओर तीन-लाइन मेनू खोलें और 3 आसान चरणों में चैनल बनाने के लिए Create a Channel पर टैप करें।',
+          'प्रत्येक डिवाइस केवल 1 चैनल बना सकता है। मेनू या Profile से Create a Channel चुनकर 3 आसान चरणों में शुरुआत करें।',
+        ],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'ऐप पब्लिश: कैटेगरी और विज़िबिलिटी',
+        paragraphs: [
+          'पब्लिश करते समय सिंगल-लाइन ड्रॉपडाउन से सही कैटेगरी चुनें और विज़िबिलिटी में Public, Unlisted (केवल सपोर्टर्स के लिए), या Private (केवल आपके लिए) सेट करें।',
+          'पब्लिश होने के बाद नाम, लोगो, विवरण, कैटेगरी, प्राइसिंग और विज़िबिलिटी बदली जा सकती है — लेकिन लिंक लॉक रहता है।',
         ],
       },
       {
         id: 'monetization',
         title: '4 मोनेटाइज़ेशन नियम (लाइफ़टाइम 20 घंटे)',
         paragraphs: [
-          'बिना किसी दिन की सीमा के 4 नियम पूरे करने होते हैं: 1) 300 सपोर्टर्स, 2) 1,000 यूनिक या 3,000 कुल Auto Play, 3) 20 घंटे (1,200 मिनट) ऐप उपयोग समय, और 4) सभी 5 कम्युनिटी गाइडलाइन्स का हरा None होना।',
-          'सभी नियम पूरे होते ही Creator Studio में Join Partner Program बटन अपने आप अनलॉक हो जाता है।',
+          'बिना समय-सीमा के 4 नियम: 1) 300 सपोर्टर्स, 2) 1,000 यूनिक या 3,000 कुल Auto Play, 3) 20 घंटे उपयोग समय, 4) सभी 5 गाइडलाइन्स हरा None हों।',
+          'नियम पूरे होते ही Join Partner Program अनलॉक होता है और अनुमानित कमाई आपके देश की मुद्रा में दिखती है।',
         ],
       },
     ],
     guidelinesTitle: '5 कम्युनिटी गाइडलाइन्स, ऑटो-सस्पेंड और अपील',
+    guidelinesLead: 'सभी 5 नियम हरे None होने चाहिए। सभी 5 में फ्लैग आने पर चैनल स्वतः सस्पेंड हो जाता है; अपील भेजें:',
     badgesTitle: '10-स्टेज, 150-बैज वेरिफिकेशन सिस्टम',
     badgesSub: '100 सपोर्टर्स पर बैज #1; 300+ सपोर्टर्स पर बैज #2–#150 (3 करोड़ तक)।',
     createBtn: 'चैनल बनाएं',
@@ -171,43 +272,61 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   ta: {
     heading: 'வழிகாட்டி & உதவி மையம்',
-    subheading: 'Novexa Store பார்வையாளர்கள் மற்றும் படைப்பாளர்களுக்கான தனி வழிகாட்டி.',
+    subheading: 'முதலில் பார்வையாளர் குறிப்புகள், இறுதியில் சேனல் மற்றும் படைப்பாளர் வழிகாட்டி.',
     langLabel: 'டிப்ஸ் மொழி',
     listen: 'கேள்',
     stop: 'நிறுத்து',
-    sections: [
+    visitorGroupLabel: 'பார்வையாளர்கள் & சுயவிவரத்திற்கு',
+    creatorGroupLabel: 'சேனல்கள் & படைப்பாளர்களுக்கு',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store & Auto Play செயல்படும் விதம்',
+        title: 'ஆப்ஸ் பார்க்க & Auto Play பயன்படுத்த',
         paragraphs: [
-          'Store, Apps மற்றும் Games ஆகியவற்றில் அங்கீகரிக்கப்பட்ட ஆப்ஸ் மற்றும் கேம்களைப் பார்க்கவும். எதையும் நிறுவாமல் உடனடியாக இயக்க Auto Play பொத்தானைத் தட்டவும்.',
-          'வெளி இணையதளம் உட்பொதிப்பைத் தடுத்தால் Open in New Tab பயன்படுத்தவும். உங்கள் உண்மையான பயன்பாட்டு நேரம் படைப்பாளரின் வாழ்நாள் வருமானத்தில் சேரும்.',
+          'Store, Apps, Games ஆகியவற்றில் அங்கீகரிக்கப்பட்ட ஆப்ஸ்களைப் பாருங்கள். நிறுவாமல் இயக்க Auto Play பொத்தானைத் தட்டவும்.',
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, பகிர்வு & மதிப்பீடு',
+        paragraphs: [
+          'நட்சத்திரக் குறியுடன் உள்ள Save பொத்தானைத் தட்டி Profile சேமிப்புப் பட்டியலில் சேர்க்கவும். Share மூலம் பகிரலாம் மற்றும் 1–5 நட்சத்திரம் வழங்கலாம்.',
         ],
       },
       {
         id: 'support',
-        title: 'சேனல் ஆதரவு & LCC உரிமக் குறிச்சொல்',
+        title: 'சேனல் ஆதரவு & LCC குறிச்சொல்',
         paragraphs: [
-          'ஒவ்வொரு ஆப் கீழும் LCC: @Handle குறிச்சொல் உள்ளது. அதைத் தட்டி பொது சேனலுக்குச் சென்று இளஞ்சிவப்பு SUPPORT பொத்தானை அழுத்தவும் (ஒரு சேனலுக்கு ஒரு ஆதரவு).',
+          'LCC: @Handle தட்டி பொது சேனலுக்குச் சென்று SUPPORT பொத்தானை அழுத்தினால் Unlisted ஆப்ஸ்களும் திறக்கும்.',
         ],
       },
       {
+        id: 'profile-explore',
+        title: 'தேடல், இணைப்புகள் & பாதுகாப்பு',
+        paragraphs: [
+          'மேல் தேடல் மற்றும் திசைகாட்டி (Explore) மூலம் அதிகாரப்பூர்வ இணைப்புகளைப் பாருங்கள். பாதுகாப்பற்ற ஆப்ஸை Report செய்யுங்கள்.',
+        ],
+      },
+    ],
+    creatorSections: [
+      {
         id: 'device-rule',
         title: '1 சாதனம் - 1 சேனல் விதி',
-        paragraphs: [
-          'நியாயமான பயன்பாட்டிற்காக ஒவ்வொரு சாதனமும் 1 சேனலை மட்டுமே உருவாக்க முடியும். வலதுபுற மெனு திறந்து Create a Channel மூலம் 3 படிகளில் தொடங்கவும்.',
-        ],
+        paragraphs: ['ஒவ்வொரு சாதனமும் 1 சேனல் மட்டுமே உருவாக்க முடியும். Create a Channel மூலம் 3 படிகளில் தொடங்கவும்.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'பிரிவுகள் & Public / Unlisted / Private',
+        paragraphs: ['வகை மற்றும் பார்வை நிலையை (Public, Unlisted, Private) கீழ்விரி பட்டியலிலிருந்து தேர்ந்தெடுக்கவும். வெளியிட்ட இணைப்பு மட்டும் மாற்ற முடியாது.'],
       },
       {
         id: 'monetization',
         title: '4 வருமான விதிகள் (வாழ்நாள் 20 மணி நேரம்)',
-        paragraphs: [
-          'கால வரம்பின்றி 4 நிபந்தனைகள்: 1) 300 ஆதரவாளர்கள், 2) 1,000 தனிப்பட்ட அல்லது 3,000 மொத்த Auto Play, 3) 20 மணி நேரம் (1,200 நிமிடங்கள்) பயன்பாட்டு நேரம், 4) 5 சமூக விதிகளும் பச்சை None நிலையில் இருத்தல்.',
-          'நான்கும் முடிந்ததும் Creator Studio-வில் Join Partner Program தானாகத் திறக்கும்.',
-        ],
+        paragraphs: ['300 ஆதரவாளர்கள், 1,000 தனிப்பட்ட/3,000 மொத்த Auto Play, 20 மணி நேரம் மற்றும் 5 சமூக விதிகள் None.'],
       },
     ],
-    guidelinesTitle: '5 சமூக விதிகள், தானியங்கி இடைநீக்கம் & மேல்முறையீடு',
+    guidelinesTitle: '5 சமூக விதிகள் & மேல்முறையீடு',
+    guidelinesLead: '5 விதிகளும் பச்சை None நிலையில் இருக்க வேண்டும். இடைநீக்கம் ஏற்பட்டால் மேல்முறையீடு செய்யவும்:',
     badgesTitle: '10-நிலை, 150-பேட்ஜ் சரிபார்ப்பு அமைப்பு',
     badgesSub: '100 ஆதரவாளர்களில் பேட்ஜ் #1; 300+ முதல் #2–#150 (3 கோடி வரை).',
     createBtn: 'சேனல் உருவாக்கு',
@@ -215,43 +334,53 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   te: {
     heading: 'గైడ్ & సహాయ కేంద్రం',
-    subheading: 'Novexa Store సందర్శకులు మరియు క్రియేటర్ల కోసం ప్రత్యేక గైడ్.',
+    subheading: 'ముందుగా సందర్శకుల చిట్కాలు, చివర్లో ఛానెల్ మరియు క్రియేటర్ గైడ్.',
     langLabel: 'టిప్స్ భాష',
     listen: 'వినండి',
     stop: 'ఆపండి',
-    sections: [
+    visitorGroupLabel: 'సందర్శకులు & ప్రొఫైల్ కోసం',
+    creatorGroupLabel: 'ఛానెల్స్ & క్రియేటర్ల కోసం',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store & Auto Play ఎలా పనిచేస్తాయి',
-        paragraphs: [
-          'Store, Apps మరియు Games లో ఆమోదించబడిన యాప్స్ మరియు గేమ్స్ చూడండి. ఇన్‌స్టాల్ చేయకుండానే వెంటనే ఆడటానికి Auto Play నొక్కండి.',
-          'ఏదైనా సైట్ ఎంబెడ్డింగ్‌ను బ్లాక్ చేస్తే Open in New Tab ఉపయోగించండి. అసలు వినియోగ సమయం క్రియేటర్ జీవితకాల మానిటైజేషన్‌కు కలుస్తుంది.',
-        ],
+        title: 'బ్రౌజింగ్ & Auto Play ఉపయోగం',
+        paragraphs: ['Store, Apps, Games లో ఆమోదించబడిన యాప్స్ చూడండి. ఇన్‌స్టాల్ లేకుండానే Auto Play తో తెరవండి.'],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, షేర్ & రేటింగ్',
+        paragraphs: ['స్టార్ ఉన్న Save ఐకాన్ నొక్కి Profile లో సేవ్ చేయండి. Share తో పంచుకుని 1–5 స్టార్ రేటింగ్ ఇవ్వండి.'],
       },
       {
         id: 'support',
-        title: 'ఛానెల్ సపోర్ట్ & LCC లైసెన్స్ ట్యాగ్',
-        paragraphs: [
-          'ప్రతి యాప్ కింద LCC: @Handle ట్యాగ్ ఉంటుంది. దాన్ని ట్యాప్ చేసి పబ్లిక్ ఛానెల్‌కు వెళ్లి పింక్ SUPPORT బటన్ నొక్కండి.',
-        ],
+        title: 'ఛానెల్ సపోర్ట్ & LCC ట్యాగ్',
+        paragraphs: ['LCC: @Handle నొక్కి పబ్లిక్ ఛానెల్‌లో SUPPORT చేస్తే Unlisted యాప్స్ కూడా కనిపిస్తాయి.'],
       },
+      {
+        id: 'profile-explore',
+        title: 'సెర్చ్, లింకులు & రిపోర్ట్',
+        paragraphs: ['కంపాస్ ఐకాన్‌తో అధికారిక లింకులు చూడండి. ఏదైనా సమస్య ఉంటే Report చేయండి.'],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '1-డివైస్-1-ఛానెల్ నియమం',
-        paragraphs: [
-          'ప్రతి పరికరం గరిష్టంగా 1 ఛానెల్ మాత్రమే సృష్టించగలదు. కుడివైపు మెనూ తెరిచి Create a Channel ద్వారా 3 దశల్లో ఛానెల్ సృష్టించండి.',
-        ],
+        paragraphs: ['ఒక డివైస్‌లో 1 ఛానెల్ మాత్రమే సృష్టించగలరు. Create a Channel ద్వారా 3 దశల్లో ప్రారంభించండి.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'కేటగిరీ & Public / Unlisted / Private',
+        paragraphs: ['డ్రాప్‌డౌన్ నుండి కేటగిరీ మరియు విజిబిలిటీ ఎంచుకోండి. పబ్లిష్ చేసిన లింక్ మాత్రమే మార్చలేరు.'],
       },
       {
         id: 'monetization',
         title: '4 మానిటైజేషన్ నియమాలు (జీవితకాలం 20 గంటలు)',
-        paragraphs: [
-          'రోజుల పరిమితి లేకుండా 4 అర్హతలు: 1) 300 సపోర్టర్లు, 2) 1,000 ప్రత్యేక లేదా 3,000 మొత్తం Auto Play, 3) 20 గంటలు (1,200 నిమిషాలు) వినియోగ సమయం, 4) 5 కమ్యూనిటీ మార్గదర్శకాలు ఆకుపచ్చ None గా ఉండాలి.',
-          'అన్నీ పూర్తయిన తర్వాత Join Partner Program బటన్ Creator Studio లో అన్‌లాక్ అవుతుంది.',
-        ],
+        paragraphs: ['300 సపోర్టర్లు, 1,000 ప్రత్యేక/3,000 మొత్తం Auto Play, 20 గంటలు మరియు 5 నియమాలు ఆకుపచ్చ None.'],
       },
     ],
-    guidelinesTitle: '5 కమ్యూనిటీ మార్గదర్శకాలు, ఆటో-సస్పెండ్ & అప్పీల్',
+    guidelinesTitle: '5 కమ్యూనిటీ మార్గదర్శకాలు & అప్పీల్',
+    guidelinesLead: 'అన్ని 5 మార్గదర్శకాలు ఆకుపచ్చ None గా ఉండాలి. సస్పెండ్ అయితే అప్పీల్ పంపండి:',
     badgesTitle: '10-దశలు, 150-బ్యాడ్జ్ వెరిఫికేషన్ సిస్టమ్',
     badgesSub: '100 సపోర్టర్లలో బ్యాడ్జ్ #1; 300+ నుండి #2–#150 (3 కోట్ల వరకు).',
     createBtn: 'ఛానెల్ సృష్టించండి',
@@ -259,43 +388,53 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   mr: {
     heading: 'मार्गदर्शक व मदत केंद्र',
-    subheading: 'Novexa Store वापरकर्ते आणि क्रिएटर्ससाठी स्वतंत्र मार्गदर्शक.',
+    subheading: 'प्रथम वापरकर्ते व प्रोफाईल टिप्स, शेवटी चॅनेल व क्रिएटर मार्गदर्शक.',
     langLabel: 'टिप्स भाषा',
     listen: 'ऐका',
     stop: 'थांबवा',
-    sections: [
+    visitorGroupLabel: 'वापरकर्ते आणि प्रोफाईलसाठी',
+    creatorGroupLabel: 'चॅनेल आणि क्रिएटर्ससाठी',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store आणि Auto Play कसे कार्य करतात',
-        paragraphs: [
-          'Store, Apps आणि Games मध्ये मंजूर वेब अ‍ॅप्स व गेम्स पहा. कोणतेही इन्स्टॉलेशन न करता थेट चालवण्यासाठी Auto Play बटणावर टॅप करा.',
-          'एखादी बाह्य साइट एम्बेड ब्लॉक करत असल्यास Open in New Tab वापरा. वापरलेला वेळ क्रिएटरच्या आजीवन मोनेटायझेशनमध्ये जोडला जातो.',
-        ],
+        title: 'अ‍ॅप्स पहा आणि Auto Play वापरा',
+        paragraphs: ['Store, Apps व Games मधून इन्स्टॉल न करता Auto Play द्वारे लगेच अ‍ॅप्स चालवा.'],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, शेअर व रेटिंग',
+        paragraphs: ['स्टार असलेल्या Save बटणावर टॅप करून Profile मध्ये सेव्ह करा. Share आणि 1–5 स्टार रेटिंग वापरा.'],
       },
       {
         id: 'support',
-        title: 'चॅनेल सपोर्ट आणि LCC लायसन्स टॅग',
-        paragraphs: [
-          'प्रत्येक अ‍ॅपखाली LCC: @Handle टॅग दिसतो. क्रिएटरचे चॅनेल उघडून गुलाबी SUPPORT बटण दाबण्यासाठी त्यावर टॅप करा.',
-        ],
+        title: 'चॅनेल सपोर्ट आणि LCC टॅग',
+        paragraphs: ['LCC: @Handle वर टॅप करून SUPPORT दाबा व Unlisted अ‍ॅप्स अनलॉक करा.'],
       },
+      {
+        id: 'profile-explore',
+        title: 'शोध, अधिकृत लिंक आणि सुरक्षा',
+        paragraphs: ['कंपास आयकॉनवरून अधिकृत लिंक पहा आणि संशयास्पद अ‍ॅप Report करा.'],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '१-डिव्हाइस-१-चॅनेल नियम',
-        paragraphs: [
-          'प्रत्येक डिव्हाइसवर कमाल १ चॅनेल तयार करता येते. उजव्या बाजूचा मेनू उघडा आणि Create a Channel वर टॅप करून ३ सोप्या टप्प्यांत सुरुवात करा.',
-        ],
+        paragraphs: ['प्रत्येक डिव्हाइसवर कमाल १ चॅनेल तयार करता येते. Create a Channel वर टॅप करा.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'कॅटेगरी व Public / Unlisted / Private',
+        paragraphs: ['ड्रॉपडाऊनमधून कॅटेगरी व व्हिजिबिलिटी निवडा. प्रकाशित लिंक बदलता येत नाही.'],
       },
       {
         id: 'monetization',
         title: '४ मोनेटायझेशन अटी (आजीवन २० तास)',
-        paragraphs: [
-          'कोणत्याही दिवसाच्या मर्यादेशिवाय ४ अटी: १) ३०० सपोर्टर्स, २) १,००० युनिक किंवा ३,००० एकूण Auto Play, ३) २० तास (१,२०० मिनिटे) वापर वेळ, ४) सर्व ५ नियम हिरवे None असणे.',
-          'चारही अटी पूर्ण झाल्यावर Creator Studio मध्ये Join Partner Program आपोआप सुरू होते.',
-        ],
+        paragraphs: ['३०० सपोर्टर्स, १,००० युनिक/३,००० एकूण Auto Play, २० तास आणि सर्व ५ नियम हिरवे None.'],
       },
     ],
-    guidelinesTitle: '५ कम्युनिटी नियम, ऑटो-सस्पेंड आणि अपील',
+    guidelinesTitle: '५ कम्युनिटी नियम आणि अपील',
+    guidelinesLead: 'सर्व ५ नियम हिरवे None असले पाहिजेत. निलंबन झाल्यास अपील पाठवा:',
     badgesTitle: '१०-टप्प्यांची १५०-बॅज व्हेरिफिकेशन प्रणाली',
     badgesSub: '१०० सपोर्टर्सवर बॅज #१; ३००+ वर #२–#१५० (३ कोटींपर्यंत).',
     createBtn: 'चॅनेल तयार करा',
@@ -303,43 +442,53 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   gu: {
     heading: 'માર્ગદર્શિકા અને સહાય કેન્દ્ર',
-    subheading: 'Novexa Store ના મુલાકાતીઓ અને ક્રિએટર્સ માટે સ્વતંત્ર માર્ગદર્શિકા.',
+    subheading: 'પહેલા મુલાકાતીઓ અને પ્રોફાઇલ ટિપ્સ, અંતે ચેનલ અને ક્રિએટર ગાઇડ.',
     langLabel: 'ટિપ્સ ભાષા',
     listen: 'સાંભળો',
     stop: 'રોકો',
-    sections: [
+    visitorGroupLabel: 'મુલાકાતીઓ અને પ્રોફાઇલ માટે',
+    creatorGroupLabel: 'ચેનલ અને ક્રિએટર્સ માટે',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store અને Auto Play કેવી રીતે કામ કરે છે',
-        paragraphs: [
-          'Store, Apps અને Games માં મંજૂર થયેલ વેબ એપ્સ અને ગેમ્સ જુઓ. કશું ઇન્સ્ટોલ કર્યા વિના તરત ચલાવવા Auto Play પર ટેપ કરો.',
-          'જો કોઈ વેબસાઇટ એમ્બેડ બ્લોક કરે, તો Open in New Tab વાપરો. વાસ્તવિક વપરાશ સમય ક્રિએટરના લાઇફટાઇમ મોનેટાઇઝેશનમાં ઉમેરાય છે.',
-        ],
+        title: 'એપ્સ જુઓ અને Auto Play વાપરો',
+        paragraphs: ['Store, Apps અને Games માંથી ઇન્સ્ટોલ કર્યા વિના Auto Play થી તરત એપ્સ ચલાવો.'],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, શેર અને રેટિંગ',
+        paragraphs: ['સ્ટારવાળા Save બટન પર ટેપ કરી Profile માં સેવ કરો. Share અને 1–5 સ્ટાર રેટિંગ આપો.'],
       },
       {
         id: 'support',
-        title: 'ચેનલ સપોર્ટ અને LCC લાઇસન્સ ટેગ',
-        paragraphs: [
-          'દરેક એપ નીચે LCC: @Handle ટેગ દેખાય છે. તેના પર ટેપ કરીને પબ્લિક ચેનલ ખોલો અને ગુલાબી SUPPORT બટન દબાવો.',
-        ],
+        title: 'ચેનલ સપોર્ટ અને LCC ટેગ',
+        paragraphs: ['LCC: @Handle પર ટેપ કરી SUPPORT દબાવવાથી Unlisted એપ્સ પણ ખુલે છે.'],
       },
+      {
+        id: 'profile-explore',
+        title: 'શોધ, સત્તાવાર લિંક્સ અને સુરક્ષા',
+        paragraphs: ['કંપાસ આઇકનથી લિંક્સ જુઓ અને અસુરક્ષિત એપને Report કરો.'],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '૧-ડિવાઇસ-૧-ચેનલ નિયમ',
-        paragraphs: [
-          'દરેક ડિવાઇસ વધુમાં વધુ ૧ ચેનલ બનાવી શકે છે. જમણી બાજુનું મેનૂ ખોલી Create a Channel પર ટેપ કરીને ૩ સરળ પગલાંમાં ચેનલ બનાવો.',
-        ],
+        paragraphs: ['દરેક ડિવાઇસ વધુમાં વધુ ૧ ચેનલ બનાવી શકે છે. Create a Channel થી શરૂ કરો.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'કેટેગરી અને Public / Unlisted / Private',
+        paragraphs: ['ડ્રોપડાઉનથી કેટેગરી અને વિઝિબિલિટી પસંદ કરો. પ્રકાશિત લિંક બદલી શકાતી નથી.'],
       },
       {
         id: 'monetization',
         title: '૪ મોનેટાઇઝેશન શરતો (લાઇફટાઇમ ૨૦ કલાક)',
-        paragraphs: [
-          'કોઈ સમયમર્યાદા વિના ૪ શરતો: ૧) ૩૦૦ સપોર્ટર્સ, ૨) ૧,૦૦૦ યુનિક અથવા ૩,૦૦૦ કુલ Auto Play, ૩) ૨૦ કલાક (૧,૨૦૦ મિનિટ) એપ વપરાશ સમય, ૪) બધા ૫ નિયમો લીલા None હોય.',
-          'બધી શરતો પૂર્ણ થતાં Creator Studio માં Join Partner Program બટન અનલોક થાય છે.',
-        ],
+        paragraphs: ['૩૦૦ સપોર્ટર્સ, ૧,૦૦૦ યુનિક/૩,૦૦૦ કુલ Auto Play, ૨૦ કલાક અને ૫ નિયમો લીલા None.'],
       },
     ],
-    guidelinesTitle: '૫ કોમ્યુનિટી નિયમો, ઓટો-સસ્પેન્ડ અને અપીલ',
+    guidelinesTitle: '૫ કોમ્યુનિટી નિયમો અને અપીલ',
+    guidelinesLead: 'બધા ૫ નિયમો લીલા None હોવા જોઈએ. સસ્પેન્ડ થાય તો અપીલ કરો:',
     badgesTitle: '૧૦-તબક્કાની ૧૫૦-બેજ વેરિફિકેશન સિસ્ટમ',
     badgesSub: '૧૦૦ સપોર્ટર્સ પર બેજ #૧; ૩૦૦+ પર #૨–#૧૫૦ (૩ કરોડ સુધી).',
     createBtn: 'ચેનલ બનાવો',
@@ -347,43 +496,53 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   kn: {
     heading: 'ಮಾರ್ಗದರ್ಶಿ ಮತ್ತು ಸಹಾಯ ಕೇಂದ್ರ',
-    subheading: 'Novexa Store ಸಂದರ್ಶಕರು ಮತ್ತು ಕ್ರಿಯೇಟರ್‌ಗಳಿಗಾಗಿ ಸ್ವತಂತ್ರ ಮಾರ್ಗದರ್ಶಿ.',
+    subheading: 'ಮೊದಲು ಸಂದರ್ಶಕರ ಮತ್ತು ಪ್ರೊಫೈಲ್ ಟಿಪ್ಸ್, ಕೊನೆಯಲ್ಲಿ ಚಾನೆಲ್ ಮಾರ್ಗದರ್ಶಿ.',
     langLabel: 'ಟಿಪ್ಸ್ ಭಾಷೆ',
     listen: 'ಕೇಳಿ',
     stop: 'ನಿಲ್ಲಿಸಿ',
-    sections: [
+    visitorGroupLabel: 'ಸಂದರ್ಶಕರು ಮತ್ತು ಪ್ರೊಫೈಲ್‌ಗಾಗಿ',
+    creatorGroupLabel: 'ಚಾನೆಲ್ ಮತ್ತು ಕ್ರಿಯೇಟರ್‌ಗಳಿಗಾಗಿ',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store ಮತ್ತು Auto Play ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತವೆ',
-        paragraphs: [
-          'Store, Apps ಮತ್ತು Games ನಲ್ಲಿ ಅನುಮೋದಿತ ವೆಬ್ ಆ್ಯಪ್‌ಗಳು ಮತ್ತು ಗೇಮ್‌ಗಳನ್ನು ನೋಡಿ. ಏನನ್ನೂ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡದೆ ತಕ್ಷಣ ತೆರೆಯಲು Auto Play ಒತ್ತಿರಿ.',
-          'ಯಾವುದೇ ಸೈಟ್ ಎಂಬೆಡ್ ನಿರ್ಬಂಧಿಸಿದರೆ Open in New Tab ಬಳಸಿ. ನಿಜವಾದ ಬಳಕೆಯ ಸಮಯ ಕ್ರಿಯೇಟರ್‌ನ ಜೀವಮಾನ ಹಣಗಳಿಕೆಗೆ ಸೇರುತ್ತದೆ.',
-        ],
+        title: 'ಆ್ಯಪ್‌ಗಳನ್ನು ನೋಡಿ & Auto Play ಬಳಸಿ',
+        paragraphs: ['Store, Apps ಮತ್ತು Games ನಲ್ಲಿ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡದೆ Auto Play ಮೂಲಕ ತಕ್ಷಣ ತೆರೆಯಿರಿ.'],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, ಹಂಚಿಕೆ & ರೇಟಿಂಗ್',
+        paragraphs: ['ಸ್ಟಾರ್ ಇರುವ Save ಬಟನ್ ಒತ್ತಿ Profile ನಲ್ಲಿ ಉಳಿಸಿ. Share ಮತ್ತು 1–5 ಸ್ಟಾರ್ ರೇಟಿಂಗ್ ನೀಡಿ.'],
       },
       {
         id: 'support',
-        title: 'ಚಾನೆಲ್ ಬೆಂಬಲ ಮತ್ತು LCC ಪರವಾನಗಿ ಟ್ಯಾಗ್',
-        paragraphs: [
-          'ಪ್ರತಿ ಆ್ಯಪ್ ಕೆಳಗೆ LCC: @Handle ಟ್ಯಾಗ್ ಇದೆ. ಅದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ ಸಾರ್ವಜನಿಕ ಚಾನೆಲ್‌ಗೆ ಹೋಗಿ ಗುಲಾಬಿ SUPPORT ಬಟನ್ ಒತ್ತಿರಿ.',
-        ],
+        title: 'ಚಾನೆಲ್ ಬೆಂಬಲ & LCC ಟ್ಯಾಗ್',
+        paragraphs: ['LCC: @Handle ಟ್ಯಾಪ್ ಮಾಡಿ SUPPORT ಒತ್ತಿದರೆ Unlisted ಆ್ಯಪ್‌ಗಳೂ ಕಾಣಿಸುತ್ತವೆ.'],
       },
+      {
+        id: 'profile-explore',
+        title: 'ಹುಡುಕಾಟ, ಲಿಂಕ್‌ಗಳು & ಸುರಕ್ಷತೆ',
+        paragraphs: ['ದಿಕ್ಸೂಚಿ ಐಕಾನ್‌ನಿಂದ ಅಧಿಕೃತ ಲಿಂಕ್ ನೋಡಿ ಮತ್ತು ಸಮಸ್ಯೆಯಿದ್ದರೆ Report ಮಾಡಿ.'],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '1-ಸಾಧನ-1-ಚಾನೆಲ್ ನಿಯಮ',
-        paragraphs: [
-          'ಪ್ರತಿ ಸಾಧನದಿಂದ ಗರಿಷ್ಠ 1 ಚಾನೆಲ್ ಮಾತ್ರ ರಚಿಸಬಹುದು. ಬಲಭಾಗದ ಮೆನು ತೆರೆದು Create a Channel ಮೂಲಕ 3 ಹಂತಗಳಲ್ಲಿ ಪ್ರಾರಂಭಿಸಿ.',
-        ],
+        paragraphs: ['ಪ್ರತಿ ಸಾಧನದಿಂದ 1 ಚಾನೆಲ್ ಮಾತ್ರ ರಚಿಸಬಹುದು. Create a Channel ಮೂಲಕ ಪ್ರಾರಂಭಿಸಿ.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'ವರ್ಗ & Public / Unlisted / Private',
+        paragraphs: ['ಡ್ರಾಪ್‌ಡೌನ್‌ನಿಂದ ವರ್ಗ ಮತ್ತು ಗೋಚರತೆಯನ್ನು ಆರಿಸಿ. ಪ್ರಕಟಿಸಿದ ಲಿಂಕ್ ಬದಲಾಗುವುದಿಲ್ಲ.'],
       },
       {
         id: 'monetization',
         title: '4 ಹಣಗಳಿಕೆ ನಿಯಮಗಳು (ಜೀವಮಾನ 20 ಗಂಟೆಗಳು)',
-        paragraphs: [
-          'ದಿನಗಳ ಮಿತಿಯಿಲ್ಲದೆ 4 ನಿಯಮಗಳು: 1) 300 ಬೆಂಬಲಿಗರು, 2) 1,000 ಅನನ್ಯ ಅಥವಾ 3,000 ಒಟ್ಟು Auto Play, 3) 20 ಗಂಟೆಗಳು (1,200 ನಿಮಿಷಗಳು) ಬಳಕೆ ಸಮಯ, 4) ಎಲ್ಲಾ 5 ನಿಯಮಗಳು ಹಸಿರು None ಆಗಿರಬೇಕು.',
-          'ಎಲ್ಲಾ 4 ಪೂರ್ಣಗೊಂಡಾಗ Creator Studio ನಲ್ಲಿ Join Partner Program ಬಟನ್ ಅನ್‌ಲಾಕ್ ಆಗುತ್ತದೆ.',
-        ],
+        paragraphs: ['300 ಬೆಂಬಲಿಗರು, 1,000 ಅನನ್ಯ/3,000 ಒಟ್ಟು Auto Play, 20 ಗಂಟೆಗಳು ಮತ್ತು 5 ನಿಯಮಗಳು None.'],
       },
     ],
-    guidelinesTitle: '5 ಸಮುದಾಯ ನಿಯಮಗಳು, ಆಟೋ-ಸಸ್ಪೆಂಡ್ ಮತ್ತು ಮೇಲ್ಮನವಿ',
+    guidelinesTitle: '5 ಸಮುದಾಯ ನಿಯಮಗಳು & ಮೇಲ್ಮನವಿ',
+    guidelinesLead: 'ಎಲ್ಲಾ 5 ನಿಯಮಗಳು ಹಸಿರು None ಆಗಿರಬೇಕು. ಅಮಾನತಾದರೆ ಮೇಲ್ಮನವಿ ಸಲ್ಲಿಸಿ:',
     badgesTitle: '10-ಹಂತದ, 150-ಬ್ಯಾಡ್ಜ್ ಪರಿಶೀಲನಾ ವ್ಯವಸ್ಥೆ',
     badgesSub: '100 ಬೆಂಬಲಿಗರಲ್ಲಿ ಬ್ಯಾಡ್ಜ್ #1; 300+ ರಿಂದ #2–#150 (3 ಕೋಟಿವರೆಗೆ).',
     createBtn: 'ಚಾನೆಲ್ ರಚಿಸಿ',
@@ -391,43 +550,53 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   ml: {
     heading: 'ഗൈഡും സഹായ കേന്ദ്രവും',
-    subheading: 'Novexa Store സന്ദർശകർക്കും ക്രിയേറ്റർമാർക്കുമുള്ള സ്വതന്ത്ര ഗൈഡ്.',
+    subheading: 'ആദ്യം സന്ദർശകർക്കുള്ള നിർദ്ദേശങ്ങൾ, അവസാനം ചാനൽ & ക്രിയേറ്റർ ഗൈഡ്.',
     langLabel: 'ടിപ്സ് ഭാഷ',
     listen: 'കേൾക്കുക',
     stop: 'നിർത്തുക',
-    sections: [
+    visitorGroupLabel: 'സന്ദർശകർക്കും പ്രൊഫൈലിനും',
+    creatorGroupLabel: 'ചാനലുകൾക്കും ക്രിയേറ്റർമാർക്കും',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Novexa Store ഉം Auto Play ഉം എങ്ങനെ പ്രവർത്തിക്കുന്നു',
-        paragraphs: [
-          'Store, Apps, Games എന്നിവയിൽ അംഗീകരിച്ച വെബ് ആപ്പുകളും ഗെയിമുകളും കാണുക. ഒന്നും ഇൻസ്റ്റാൾ ചെയ്യാതെ നേരിട്ട് പ്രവർത്തിപ്പിക്കാൻ Auto Play ടാപ്പ് ചെയ്യുക.',
-          'ഏതെങ്കിലും വെബ്സൈറ്റ് എംബഡിംഗ് തടഞ്ഞാൽ Open in New Tab ഉപയോഗിക്കുക. യഥാർത്ഥ ഉപയോഗ സമയം ക്രിയേറ്ററുടെ ആജീവനാന്ത മോണിറ്റൈസേഷനിലേക്ക് ചേരും.',
-        ],
+        title: 'ആപ്പുകൾ കാണാനും Auto Play ഉപയോഗിക്കാനും',
+        paragraphs: ['Store, Apps, Games എന്നിവയിൽ ഇൻസ്റ്റാൾ ചെയ്യാതെ Auto Play വഴി നേരിട്ട് പ്രവർത്തിപ്പിക്കുക.'],
+      },
+      {
+        id: 'save-star',
+        title: 'Save & Star, ഷെയർ & റേറ്റിംഗ്',
+        paragraphs: ['സ്റ്റാറുള്ള Save ബട്ടൺ ടാപ്പ് ചെയ്ത് Profile-ൽ സൂക്ഷിക്കുക. Share ചെയ്ത് 1–5 സ്റ്റാർ റേറ്റിംഗ് നൽകുക.'],
       },
       {
         id: 'support',
-        title: 'ചാനൽ പിന്തുണയും LCC ലൈസൻസ് ടാഗും',
-        paragraphs: [
-          'ഓരോ ആപ്പിനും താഴെ LCC: @Handle ടാഗ് കാണാം. പബ്ലിക് ചാനലിൽ പോയി പിങ്ക് SUPPORT ബട്ടൺ അമർത്താൻ അതിൽ ടാപ്പ് ചെയ്യുക.',
-        ],
+        title: 'ചാനൽ പിന്തുണ & LCC ടാഗ്',
+        paragraphs: ['LCC: @Handle ടാപ്പ് ചെയ്ത് SUPPORT നൽകിയാൽ Unlisted ആപ്പുകളും കാണാം.'],
       },
+      {
+        id: 'profile-explore',
+        title: 'തിരയൽ, ലിങ്കുകൾ & സുരക്ഷ',
+        paragraphs: ['കോമ്പസ് ഐക്കൺ വഴി ഔദ്യോഗിക ലിങ്കുകൾ കാണുക. അപകടകരമായ ആപ്പുകൾ Report ചെയ്യുക.'],
+      },
+    ],
+    creatorSections: [
       {
         id: 'device-rule',
         title: '1-ഡിവൈസ്-1-ചാനൽ നിയമം',
-        paragraphs: [
-          'ഓരോ ഉപകരണത്തിനും പരമാവധി 1 ചാനൽ മാത്രമേ തുടങ്ങാൻ കഴിയൂ. വലതുവശത്തെ മെനു തുറന്ന് Create a Channel ടാപ്പ് ചെയ്ത് 3 ലളിത ഘട്ടങ്ങളിലൂടെ തുടങ്ങുക.',
-        ],
+        paragraphs: ['ഓരോ ഉപകരണത്തിനും 1 ചാനൽ മാത്രമേ തുടങ്ങാൻ കഴിയൂ. Create a Channel വഴി ആരംഭിക്കുക.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'വിഭാഗം & Public / Unlisted / Private',
+        paragraphs: ['ഡ്രോപ്പ്ഡൗണിൽ നിന്ന് വിഭാഗവും ദൃശ്യപരതയും തിരഞ്ഞെടുക്കുക. ലിങ്ക് മാറ്റാനാകില്ല.'],
       },
       {
         id: 'monetization',
-        title: '4 മോണിറ്റൈസേഷൻ മാനദണ്ഡങ്ങൾ (ആജീവനാന്തം 20 മണിക്കൂർ)',
-        paragraphs: [
-          'ദിവസപരിധിയില്ലാതെ 4 നിബന്ധനകൾ: 1) 300 സപ്പോർട്ടർമാർ, 2) 1,000 യുണീക്ക് അല്ലെങ്കിൽ 3,000 ആകെ Auto Play, 3) 20 മണിക്കൂർ (1,200 മിനിറ്റ്) ആപ്പ് ഉപയോഗ സമയം, 4) എല്ലാ 5 മാർഗ്ഗനിർദ്ദേശങ്ങളും പച്ച None ആയിരിക്കുക.',
-          'നാലും പൂർത്തിയാകുമ്പോൾ Creator Studio-യിൽ Join Partner Program സ്വയം തുറക്കും.',
-        ],
+        title: '4 മോണിറ്റൈസേഷൻ നിയമങ്ങൾ (20 മണിക്കൂർ)',
+        paragraphs: ['300 സപ്പോർട്ടർമാർ, 1,000 യുണീക്ക്/3,000 ആകെ Auto Play, 20 മണിക്കൂർ, 5 നിയമങ്ങൾ None.'],
       },
     ],
-    guidelinesTitle: '5 കമ്മ്യൂണിറ്റി നിയമങ്ങൾ, ഓട്ടോ-സസ്പെൻഡ് & അപ്പീൽ',
+    guidelinesTitle: '5 കമ്മ്യൂണിറ്റി നിയമങ്ങൾ & അപ്പീൽ',
+    guidelinesLead: 'എല്ലാ 5 നിയമങ്ങളും പച്ച None ആയിരിക്കണം. സസ്പെൻഡ് ചെയ്താൽ അപ്പീൽ നൽകുക:',
     badgesTitle: '10-ഘട്ടം, 150-ബാഡ്ജ് വെരിഫിക്കേഷൻ സിസ്റ്റം',
     badgesSub: '100 സപ്പോർട്ടർമാരിൽ ബാഡ്ജ് #1; 300+ മുതൽ #2–#150 (3 കോടി വരെ).',
     createBtn: 'ചാനൽ തുടങ്ങുക',
@@ -435,43 +604,63 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   es: {
     heading: 'Guía y Centro de Ayuda',
-    subheading: 'Guía independiente para visitantes y creadores de Novexa Store.',
+    subheading: 'Primero consejos para visitantes y perfiles; al final la guía de canales y creadores.',
     langLabel: 'Idioma de consejos',
     listen: 'Escuchar',
     stop: 'Detener',
-    sections: [
+    visitorGroupLabel: 'Para visitantes y perfiles',
+    creatorGroupLabel: 'Para canales y creadores',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Cómo funcionan Novexa Store y Auto Play',
+        title: 'Cómo explorar y usar Auto Play',
         paragraphs: [
-          'Explora apps web y juegos aprobados en Tienda, Apps y Juegos. Pulsa Auto Play para abrir cualquier lanzamiento al instante en el visor integrado sin instalar nada.',
-          'Si un sitio externo bloquea la inserción, usa Abrir en nueva pestaña en el visor. El tiempo real de sesión suma para la monetización de por vida del creador.',
+          'Explora apps web y juegos aprobados en Tienda, Apps y Juegos. Mantén pulsada una tarjeta para una vista previa rápida.',
+          'Pulsa Auto Play para abrir cualquier app sin instalar nada. Si un sitio bloquea el visor, usa Abrir en nueva pestaña.',
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'Cómo guardar con estrella, compartir y calificar',
+        paragraphs: [
+          'Pulsa el botón Guardar con estrella para añadir cualquier app a tu Perfil. Se pondrá verde al guardarla.',
+          'Usa Compartir para enviar el enlace y califica de 1 a 5 estrellas en la página de detalles.',
         ],
       },
       {
         id: 'support',
-        title: 'Apoyo al canal y etiquetas LCC',
+        title: 'Apoyo a canales, Unirse y etiquetas LCC',
         paragraphs: [
-          'Cada app muestra una etiqueta LCC: @Handle debajo de su nombre. Tócala para visitar la página pública del canal y pulsar el botón rosa SUPPORT.',
+          'Toca LCC: @Handle para abrir el canal público, apoyar con el botón rosa SUPPORT y desbloquear apps Unlisted.',
         ],
       },
       {
+        id: 'profile-explore',
+        title: 'Búsqueda, enlaces oficiales y seguridad',
+        paragraphs: [
+          'Usa la lupa para buscar y la brújula para abrir enlaces oficiales. Toca la campana para limpiar el punto rojo y usa Reportar ante enlaces inseguros.',
+        ],
+      },
+    ],
+    creatorSections: [
+      {
         id: 'device-rule',
         title: 'Regla de 1 canal por dispositivo',
-        paragraphs: [
-          'Cada dispositivo puede crear como máximo un canal. Abre el menú de tres líneas arriba a la derecha y toca Crear un canal para empezar en tres pasos rápidos.',
-        ],
+        paragraphs: ['Cada dispositivo puede crear como máximo un canal mediante Crear un canal en tres pasos rápidos.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'Publicar: categorías y visibilidad',
+        paragraphs: ['Elige la categoría y la visibilidad (Public, Unlisted o Private) desde menús desplegables limpios. El enlace publicado no se puede cambiar.'],
       },
       {
         id: 'monetization',
         title: '4 criterios de monetización (20 horas de por vida)',
-        paragraphs: [
-          'Sin límite de días de vencimiento: 1) 300 seguidores, 2) 1.000 usuarios únicos o 3.000 clics en Auto Play, 3) 20 horas (1.200 minutos) de uso total, y 4) las 5 normas comunitarias en verde None.',
-          'Cuando los cuatro criterios estén en verde, el botón Unirse al Programa de Socios se desbloquea automáticamente.',
-        ],
+        paragraphs: ['300 seguidores, 1.000 únicos o 3.000 Auto Play totales, 20 horas de uso y las 5 normas en verde None. Las ganancias se muestran en la moneda de tu país.'],
       },
     ],
     guidelinesTitle: '5 normas comunitarias, suspensión automática y apelaciones',
+    guidelinesLead: 'Las 5 normas deben permanecer en verde None. Si todas se activan, el canal se suspende y puede apelar a:',
     badgesTitle: 'Sistema de verificación de 10 etapas y 150 insignias',
     badgesSub: '100 seguidores desbloquean la insignia #1; 300+ desbloquean de #2 a #150 (hasta 30M).',
     createBtn: 'Crear un canal',
@@ -479,43 +668,63 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
   },
   fr: {
     heading: "Guide et Centre d'aide",
-    subheading: 'Guide indépendant pour les visiteurs et créateurs de Novexa Store.',
+    subheading: "D'abord des astuces pour les visiteurs et profils, puis le guide des chaînes et créateurs.",
     langLabel: 'Langue des astuces',
     listen: 'Écouter',
     stop: 'Arrêter',
-    sections: [
+    visitorGroupLabel: 'Pour les visiteurs et profils',
+    creatorGroupLabel: 'Pour les chaînes et créateurs',
+    visitorSections: [
       {
         id: 'autoplay',
-        title: 'Fonctionnement de Novexa Store et Auto Play',
+        title: 'Parcourir et utiliser Auto Play',
         paragraphs: [
-          'Parcourez les apps web et jeux approuvés dans Boutique, Apps et Jeux. Appuyez sur Auto Play pour lancer instantanément une application sans rien installer.',
-          "Si un site externe bloque l'intégration, utilisez Ouvrir dans un nouvel onglet. Le temps réel d'utilisation compte pour la monétisation à vie du créateur.",
+          'Explorez les apps web et jeux approuvés. Maintenez une carte appuyée pour un aperçu rapide.',
+          "Appuyez sur Auto Play pour lancer l'app sans rien installer. Utilisez Ouvrir dans un nouvel onglet si un site bloque l'intégration.",
+        ],
+      },
+      {
+        id: 'save-star',
+        title: 'Enregistrer avec étoile, partager et noter',
+        paragraphs: [
+          'Touchez le bouton Enregistrer avec étoile pour garder une app dans votre Profil. Il devient vert une fois enregistré.',
+          'Utilisez Partager et donnez une note de 1 à 5 étoiles sur la page de détails.',
         ],
       },
       {
         id: 'support',
-        title: 'Soutien de chaîne et balises LCC',
+        title: 'Soutenir une chaîne et balises LCC',
         paragraphs: [
-          'Chaque application affiche une balise LCC: @Handle cliquable. Touchez-la pour ouvrir la chaîne publique et appuyer sur le bouton rose SUPPORT.',
+          'Touchez LCC: @Handle pour ouvrir la chaîne publique, appuyer sur SUPPORT et accéder aux apps Unlisted.',
         ],
       },
       {
+        id: 'profile-explore',
+        title: 'Recherche, liens officiels et sécurité',
+        paragraphs: [
+          'Utilisez la boussole pour les liens officiels, la cloche pour effacer le point rouge et Signaler en cas de lien dangereux.',
+        ],
+      },
+    ],
+    creatorSections: [
+      {
         id: 'device-rule',
         title: 'Règle 1 appareil = 1 chaîne',
-        paragraphs: [
-          'Chaque appareil peut créer au maximum une chaîne. Ouvrez le menu à trois lignes en haut à droite et appuyez sur Créer une chaîne pour démarrer en 3 étapes.',
-        ],
+        paragraphs: ['Chaque appareil peut créer au maximum une chaîne en 3 étapes via Créer une chaîne.'],
+      },
+      {
+        id: 'publishing-visibility',
+        title: 'Publication : catégories et visibilité',
+        paragraphs: ['Choisissez catégorie et visibilité (Public, Unlisted ou Private) dans les listes déroulantes. Le lien publié reste verrouillé.'],
       },
       {
         id: 'monetization',
         title: '4 critères de monétisation (20 heures à vie)',
-        paragraphs: [
-          "Sans limite d'expiration : 1) 300 soutiens, 2) 1 000 utilisateurs uniques ou 3 000 clics Auto Play, 3) 20 heures (1 200 minutes) d'utilisation cumulée, et 4) les 5 règles en vert None.",
-          'Une fois les 4 critères validés, le bouton Rejoindre le Programme Partenaire se débloque automatiquement dans Creator Studio.',
-        ],
+        paragraphs: ['300 soutiens, 1 000 uniques ou 3 000 Auto Play, 20 heures d’utilisation et 5 règles en vert None. Les gains s’affichent dans la devise du pays.'],
       },
     ],
     guidelinesTitle: '5 règles communautaires, suspension auto et appels',
+    guidelinesLead: 'Les 5 règles doivent rester en vert None. En cas de suspension, envoyez un appel à :',
     badgesTitle: 'Système de vérification de 10 paliers et 150 badges',
     badgesSub: '100 soutiens débloquent le badge #1 ; 300+ débloquent les badges #2 à #150 (jusqu’à 30M).',
     createBtn: 'Créer une chaîne',
@@ -537,6 +746,16 @@ const SPEECH_LOCALE: Record<LanguageCode, string> = {
   fr: 'fr-FR',
 };
 
+const SECTION_ICONS: Record<string, typeof Play> = {
+  autoplay: Play,
+  'save-star': Bookmark,
+  support: Heart,
+  'profile-explore': Compass,
+  'device-rule': Smartphone,
+  'publishing-visibility': Layers,
+  monetization: TrendingUp,
+};
+
 export function TipsView({
   language,
   onCreateChannel,
@@ -548,7 +767,6 @@ export function TipsView({
   hasDeviceChannel: boolean;
   onViewChannel: () => void;
 }) {
-  // Syncs with the app's global language while also allowing manual override
   const [tipsLang, setTipsLang] = useState<LanguageCode>(language || 'en');
   const [speakingCardId, setSpeakingCardId] = useState<string | null>(null);
   const copy = TIPS_TRANSLATIONS[tipsLang];
@@ -610,11 +828,58 @@ export function TipsView({
     );
   };
 
-  const sectionIcons = [Play, Heart, Smartphone, TrendingUp];
+  const renderSectionCard = (sec: TipSection, tone: 'visitor' | 'creator') => {
+    const Icon = SECTION_ICONS[sec.id] || CheckCircle2;
+    const fullText = `${sec.title}. ${sec.paragraphs.join(' ')}`;
+    const iconBoxClass =
+      tone === 'visitor'
+        ? sec.id === 'save-star'
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          : 'bg-sky-50 border-sky-200 text-[#0284c7]'
+        : 'bg-indigo-50 border-indigo-200 text-indigo-700';
+
+    return (
+      <section key={sec.id} className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div
+              className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 ${iconBoxClass}`}
+            >
+              <Icon className="h-5 w-5" />
+            </div>
+            <h2 className="text-base font-bold text-[#0f172a] leading-snug break-words">
+              {sec.title}
+            </h2>
+          </div>
+          {renderSpeakButton(sec.id, fullText)}
+        </div>
+
+        {sec.paragraphs.map((p) => (
+          <p key={p} className="text-sm text-slate-700 leading-relaxed">
+            {p}
+          </p>
+        ))}
+
+        {sec.id === 'device-rule' && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={hasDeviceChannel ? onViewChannel : onCreateChannel}
+              className={`min-h-[48px] px-6 rounded-full text-sm font-semibold cursor-pointer inline-flex items-center justify-center ${
+                hasDeviceChannel ? 'autoplay-btn' : 'install-btn'
+              }`}
+            >
+              {hasDeviceChannel ? copy.viewBtn : copy.createBtn}
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   return (
     <div className="space-y-5">
-      {/* Header + Independent Tips Language Dropdown (11 Clean LTR Languages) */}
+      {/* Header + Independent Tips Language Dropdown */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-[#0f172a]">{copy.heading}</h1>
@@ -645,123 +910,102 @@ export function TipsView({
         </div>
       </div>
 
-      {/* Core Guide Cards with FREE Web Speech API Speaker */}
-      {copy.sections.map((sec, idx) => {
-        const Icon = sectionIcons[idx] || CheckCircle2;
-        const fullText = `${sec.title}. ${sec.paragraphs.join(' ')}`;
-        return (
-          <section key={sec.id} className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="h-10 w-10 rounded-xl bg-sky-50 border border-sky-200 text-[#0284c7] flex items-center justify-center shrink-0">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <h2 className="text-base font-bold text-[#0f172a] leading-snug break-words">
-                  {sec.title}
-                </h2>
-              </div>
-              {renderSpeakButton(sec.id, fullText)}
-            </div>
-
-            {sec.paragraphs.map((p) => (
-              <p key={p} className="text-sm text-slate-700 leading-relaxed">
-                {p}
-              </p>
-            ))}
-
-            {sec.id === 'device-rule' && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={hasDeviceChannel ? onViewChannel : onCreateChannel}
-                  className={`min-h-[48px] px-6 rounded-full text-sm font-semibold cursor-pointer inline-flex items-center justify-center ${
-                    hasDeviceChannel ? 'autoplay-btn' : 'install-btn'
-                  }`}
-                >
-                  {hasDeviceChannel ? copy.viewBtn : copy.createBtn}
-                </button>
-              </div>
-            )}
-          </section>
-        );
-      })}
-
-      {/* 5 Guidelines + Auto-Suspend & Appeals */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="h-10 w-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <h2 className="text-base font-bold text-[#0f172a] leading-snug break-words">
-              {copy.guidelinesTitle}
-            </h2>
-          </div>
-          {renderSpeakButton(
-            'guidelines',
-            `${copy.guidelinesTitle}. ${GUIDELINE_LABELS.map((g) => `${g.label}: ${g.description}`).join('. ')}. If all five guidelines receive active warnings or flags, the channel is automatically suspended and can appeal to ${APPEALS_EMAIL}.`
-          )}
+      {/* PART 1: General Visitor & Profile Tips FIRST */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 pt-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#0284c7]" />
+          <p className="text-xs font-bold uppercase tracking-wider text-[#0266b8]">
+            {copy.visitorGroupLabel}
+          </p>
         </div>
+        {copy.visitorSections.map((sec) => renderSectionCard(sec, 'visitor'))}
+      </div>
 
-        <p className="text-sm text-slate-700 leading-relaxed">
-          All 5 guidelines must remain green <strong>None</strong>. If <strong>all 5</strong>{' '}
-          guidelines receive active warnings/flags, the system automatically suspends the channel;
-          suspended creators can submit an appeal directly to{' '}
-          <span className="font-sans font-medium text-[#0284c7] break-all">{APPEALS_EMAIL}</span>.
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {GUIDELINE_LABELS.map((item) => (
-            <div
-              key={item.key}
-              className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5"
-            >
-              <ShieldAlert className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#0f172a]">{item.label}</p>
-                <p className="text-xs text-slate-600 mt-0.5">{item.description}</p>
-              </div>
-            </div>
-          ))}
+      {/* PART 2: Channel & Creator Guide AT THE END */}
+      <div className="space-y-3 pt-3 border-t border-slate-200">
+        <div className="flex items-center gap-2 pt-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
+          <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+            {copy.creatorGroupLabel}
+          </p>
         </div>
-      </section>
+        {copy.creatorSections.map((sec) => renderSectionCard(sec, 'creator'))}
 
-      {/* 10-Stage / 150-Badge System */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
-              <Award className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
+        {/* 5 Guidelines + Auto-Suspend & Appeals */}
+        <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="h-10 w-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
               <h2 className="text-base font-bold text-[#0f172a] leading-snug break-words">
-                {copy.badgesTitle}
+                {copy.guidelinesTitle}
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">{copy.badgesSub}</p>
             </div>
+            {renderSpeakButton(
+              'guidelines',
+              `${copy.guidelinesTitle}. ${copy.guidelinesLead} ${APPEALS_EMAIL}. ${GUIDELINE_LABELS.map((g) => `${g.label}: ${g.description}`).join('. ')}.`
+            )}
           </div>
-          {renderSpeakButton(
-            'badges',
-            `${copy.badgesTitle}. ${copy.badgesSub}. ${BADGE_STAGES.map((s) => `Stage ${s.stage}: ${s.title}, ${s.count} badges, ${s.rangeLabel}`).join('. ')}.`
-          )}
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {BADGE_STAGES.map((st) => (
-            <div
-              key={st.stage}
-              className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
-            >
-              <span className="font-semibold text-[#0f172a] truncate">
-                Stage {st.stage}: {st.title}
-              </span>
-              <span className="font-sans font-medium text-slate-600 shrink-0 tabular-nums">
-                {st.count} · {st.rangeLabel}
-              </span>
+          <p className="text-sm text-slate-700 leading-relaxed">
+            {copy.guidelinesLead}{' '}
+            <span className="font-sans font-medium text-[#0284c7] break-all">{APPEALS_EMAIL}</span>.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {GUIDELINE_LABELS.map((item) => (
+              <div
+                key={item.key}
+                className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5"
+              >
+                <ShieldAlert className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#0f172a]">{item.label}</p>
+                  <p className="text-xs text-slate-600 mt-0.5">{item.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 10-Stage / 150-Badge System */}
+        <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
+                <Award className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-[#0f172a] leading-snug break-words">
+                  {copy.badgesTitle}
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">{copy.badgesSub}</p>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
+            {renderSpeakButton(
+              'badges',
+              `${copy.badgesTitle}. ${copy.badgesSub}. ${BADGE_STAGES.map((s) => `Stage ${s.stage}: ${s.title}, ${s.count} badges, ${s.rangeLabel}`).join('. ')}.`
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {BADGE_STAGES.map((st) => (
+              <div
+                key={st.stage}
+                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+              >
+                <span className="font-semibold text-[#0f172a] truncate">
+                  Stage {st.stage}: {st.title}
+                </span>
+                <span className="font-sans font-medium text-slate-600 shrink-0 tabular-nums">
+                  {st.count} · {st.rangeLabel}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

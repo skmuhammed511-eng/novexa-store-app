@@ -526,6 +526,7 @@ export const novexStoreService = {
       name: string;
       description: string;
       logoUrl: string;
+      category?: StoreApp['category'];
       isPaid?: boolean;
       visibility?: AppVisibility;
     }
@@ -537,6 +538,9 @@ export const novexStoreService = {
       logoUrl: patch.logoUrl.trim(),
       updatedAt: new Date().toISOString(),
     };
+    if (patch.category) {
+      updateData.category = patch.category;
+    }
     if (typeof patch.isPaid === 'boolean') {
       updateData.isPaid = patch.isPaid;
     }
@@ -666,7 +670,7 @@ export const novexStoreService = {
 
   async updateChannelDetails(
     channelId: string,
-    patch: { name?: string; description?: string; logoUrl?: string },
+    patch: { name?: string; description?: string; logoUrl?: string; country?: string },
     options?: { isExempt?: boolean }
   ): Promise<void> {
     if (!options?.isExempt && patch.name && checkReservedBrandName(patch.name)) {
