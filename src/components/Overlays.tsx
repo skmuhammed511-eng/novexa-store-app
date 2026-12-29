@@ -16,6 +16,7 @@ import {
   AppReport,
   areAllGuidelinesClean,
   Channel,
+  isOfficialCompanyDtcChannel,
   NovexaAccount,
   StoreApp,
   StoreNotification,
@@ -145,7 +146,11 @@ export function SearchOverlay({
                         <div className="min-w-0">
                           <div className="inline-flex items-center gap-[0.35em] text-sm font-semibold text-[#0f172a] max-w-full">
                             <span className="truncate">{ch.name}</span>
-                            <ChannelBadges badge={badge} monetized={isMonetized} />
+                            <ChannelBadges
+                              badge={badge}
+                              monetized={isMonetized}
+                              officialDtc={isOfficialCompanyDtcChannel(ch)}
+                            />
                           </div>
                           <p className="font-sans text-xs text-slate-500 truncate">{ch.handle}</p>
                         </div>

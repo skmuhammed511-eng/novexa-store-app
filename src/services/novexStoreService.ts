@@ -30,9 +30,11 @@ import {
   areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
+  containsReservedBrandTerm,
   DEFAULT_GUIDELINES,
   GuidelineKey,
   GuidelineState,
+  RESERVED_BRAND_ERROR,
   LanguageCode,
   NewAppInput,
   NovexaAccount,
@@ -570,6 +572,14 @@ export const novexStoreService = {
   },
 
   async createChannel(channel: Channel, setDeviceFlag = true): Promise<Channel> {
+    if (
+      !channel.isOfficial &&
+      (containsReservedBrandTerm(channel.name) ||
+        containsReservedBrandTerm(channel.handle) ||
+        containsReservedBrandTerm(channel.description || ''))
+    ) {
+      throw new Error(RESERVED_BRAND_ERROR);
+    }
     await setDoc(doc(db, COLLECTIONS.channels, channel.id), channel);
     if (setDeviceFlag) {
       this.setDeviceChannelId(channel.id);

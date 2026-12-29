@@ -25,8 +25,10 @@ import { AutoPlayModal } from './components/AutoPlayModal';
 import { ChannelBadges } from './components/BadgeSvg';
 import { ChannelPage, StudioInitialTab } from './components/ChannelPage';
 import { CreateChannelFlow } from './components/CreateChannelFlow';
+import { CreatorHubIntro } from './components/CreatorHubIntro';
 import { CreatorStudio } from './components/CreatorStudio';
 import { QuickLibraryModal, TrustInfoModal } from './components/DrawerModals';
+import { LanguageSelectorSheet } from './components/LanguageSelectorSheet';
 import { LogoZoomModal, LogoZoomTarget } from './components/LogoZoomModal';
 import { NotificationsModal, ReportAppModal, SearchOverlay, SupportModal } from './components/Overlays';
 import { OfflineScreen } from './components/OfflineScreen';
@@ -52,6 +54,7 @@ import {
   ChannelAppeal,
   GuidelineKey,
   GuidelineState,
+  isOfficialCompanyDtcChannel,
   LanguageCode,
   NewAppInput,
   NovexaAccount,
@@ -139,6 +142,7 @@ export default function App() {
   const [zoomTarget, setZoomTarget] = useState<LogoZoomTarget | null>(null);
   const [libraryModal, setLibraryModal] = useState<'saved' | 'recent' | null>(null);
   const [trustModal, setTrustModal] = useState<'safety' | 'privacy' | null>(null);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
 
@@ -994,7 +998,11 @@ export default function App() {
                         className="mt-1 inline-flex items-center gap-[0.35em] text-sm font-semibold text-[#0284c7] hover:underline cursor-pointer"
                       >
                         <span className="font-sans">LCC: {deepLinkApp.channelHandle}</span>
-                        <ChannelBadges badge={badge} monetized={isMonetized} />
+                        <ChannelBadges
+                          badge={badge}
+                          monetized={isMonetized}
+                          officialDtc={isOfficialCompanyDtcChannel(ch)}
+                        />
                       </button>
                       <p className="text-xs text-slate-500 mt-1">{deepLinkApp.category}</p>
                     </div>
@@ -1094,6 +1102,18 @@ export default function App() {
             onReportApp={handleOpenReport}
             onZoomLogo={setZoomTarget}
             onCopyText={(txt, msg) => void copyToClipboard(txt, msg)}
+          />
+        ) : screen.type === 'creator-hub' ? (
+          <CreatorHubIntro
+            onBack={() => {
+              setScreen({ type: 'tabs' });
+              setActiveTab('profile');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onStartCreateChannel={() => {
+              setScreen({ type: 'create-channel' });
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         ) : screen.type === 'create-channel' ? (
           <CreateChannelFlow
@@ -1379,6 +1399,15 @@ export default function App() {
                   setScreen({ type: 'owner-studio' });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                hasDeviceChannel={hasDeviceChannel}
+                userChannel={userChannel}
+                onViewChannel={() => {
+                  if (userChannel) openChannelPage(userChannel.id);
+                }}
+                onOpenCreatorHub={() => {
+                  setScreen({ type: 'creator-hub' });
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
                 onOpenAuth={() => setAuthOpen(true)}
                 onSignOut={handleSignOut}
                 onUpdateAvatar={handleUpdateAvatar}
@@ -1448,13 +1477,11 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         t={t}
         language={language}
-        onChangeLanguage={setLanguage}
-        hasDeviceChannel={hasDeviceChannel}
-        userChannel={userChannel}
         savedCount={savedApps.length}
         recentCount={recentlyPlayedApps.length}
         isInstalled={isInstalled}
         checkingUpdate={checkingUpdate}
+        onOpenLanguageSelector={() => setLangSheetOpen(true)}
         onOpenSaved={() => setLibraryModal('saved')}
         onOpenRecent={() => setLibraryModal('recent')}
         onSubmitApp={handleOpenSubmitApp}
@@ -1462,15 +1489,17 @@ export default function App() {
         onInstallApp={() => void handleInstallClick()}
         onCheckUpdates={() => void handleCheckUpdates()}
         onOpenInfoModal={setTrustModal}
-        onCreateChannel={() => setScreen({ type: 'create-channel' })}
-        onViewChannel={() => {
-          setOwnerSelectedChannelId(null);
-          setStudioReturnTarget('tabs');
-          setStudioInitialTab('dashboard');
-          setScreen({ type: 'creator-studio' });
-        }}
         onOpenSupport={() => setSupportOpen(true)}
         onCopyText={(txt, lbl) => void copyToClipboard(txt, lbl)}
+      />
+
+      {/* Custom Full-Screen Language Selector Sheet */}
+      <LanguageSelectorSheet
+        open={langSheetOpen}
+        title={t.language}
+        selectedLanguage={language}
+        onSelect={(lang) => setLanguage(lang)}
+        onClose={() => setLangSheetOpen(false)}
       />
 
       {/* Quick Library Modal (Saved / Recently Opened) */}

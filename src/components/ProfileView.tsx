@@ -3,11 +3,13 @@ import {
   Bookmark,
   Camera,
   ChevronRight,
+  LayoutDashboard,
   LogIn,
   LogOut,
   MessageSquarePlus,
   ShieldCheck,
   Star,
+  Store,
 } from 'lucide-react';
 import { Translations } from '../i18n/translations';
 import { Channel, NovexaAccount, StoreApp } from '../types/store';
@@ -33,6 +35,10 @@ interface ProfileViewProps {
   onZoomLogo: (target: LogoZoomTarget) => void;
   isOwnerAuthenticated?: boolean;
   onOpenOwnerStudio?: () => void;
+  hasDeviceChannel?: boolean;
+  userChannel?: Channel | null;
+  onViewChannel?: () => void;
+  onOpenCreatorHub?: () => void;
 }
 
 export function ProfileView({
@@ -53,6 +59,10 @@ export function ProfileView({
   onZoomLogo,
   isOwnerAuthenticated = false,
   onOpenOwnerStudio,
+  hasDeviceChannel = false,
+  userChannel = null,
+  onViewChannel,
+  onOpenCreatorHub,
 }: ProfileViewProps) {
   const [cropFile, setCropFile] = useState<File | null>(null);
 
@@ -174,6 +184,51 @@ export function ProfileView({
           </span>
           <ChevronRight className="h-4 w-4 text-indigo-100 shrink-0" />
         </button>
+      )}
+
+      {/* Channel Action: Direct "View Channel" if user has a channel; otherwise two-step "Creator Hub" */}
+      {hasDeviceChannel && userChannel && onViewChannel ? (
+        <button
+          type="button"
+          onClick={onViewChannel}
+          className="autoplay-btn w-full min-h-[54px] px-5 py-2.5 rounded-2xl flex items-center justify-between text-left cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-3 min-w-0">
+            <span className="h-8 w-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <LayoutDashboard className="h-4 w-4 text-white" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-bold text-sm text-white truncate">View Channel</span>
+              <span className="block text-[11px] text-sky-100 truncate font-sans">
+                {userChannel.name} · {userChannel.handle}
+              </span>
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 text-sky-100 shrink-0" />
+        </button>
+      ) : (
+        onOpenCreatorHub && (
+          <button
+            type="button"
+            onClick={onOpenCreatorHub}
+            className="surface-card w-full min-h-[60px] px-4 py-3 rounded-2xl flex items-center justify-between gap-3 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-3 min-w-0">
+              <span className="h-10 w-10 rounded-xl bg-sky-50 border border-sky-200/80 text-[#0266b8] flex items-center justify-center shrink-0">
+                <Store className="h-5 w-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-bold text-sm text-[#0f172a] truncate">
+                  Creator Hub
+                </span>
+                <span className="block text-xs font-medium text-slate-500 truncate mt-0.5">
+                  Set up your profile to publish apps
+                </span>
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+          </button>
+        )
       )}
 
       {/* Quick In-App Support Button — Emerald Gradient Pill */}

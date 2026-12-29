@@ -1,6 +1,11 @@
 import { Bookmark, Flag, Play, Share2, Star } from 'lucide-react';
 import { getHighestBadge } from '../data/badges';
-import { areAllGuidelinesClean, Channel, StoreApp } from '../types/store';
+import {
+  areAllGuidelinesClean,
+  Channel,
+  isOfficialCompanyDtcChannel,
+  StoreApp,
+} from '../types/store';
 import { AppLogo } from './AppLogo';
 import { ChannelBadges } from './BadgeSvg';
 import { LogoZoomTarget } from './LogoZoomModal';
@@ -80,7 +85,11 @@ export function AppCard({
               className="mt-0.5 inline-flex items-center gap-[0.35em] text-xs font-semibold text-[#0284c7] hover:underline cursor-pointer max-w-full"
             >
               <span className="truncate font-sans">LCC: {app.channelHandle}</span>
-              <ChannelBadges badge={badge} monetized={isMonetized} />
+              <ChannelBadges
+                badge={badge}
+                monetized={isMonetized}
+                officialDtc={isOfficialCompanyDtcChannel(channel)}
+              />
             </button>
 
             <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600 mt-1 tabular-nums">

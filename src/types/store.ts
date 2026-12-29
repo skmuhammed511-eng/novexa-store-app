@@ -32,6 +32,7 @@ export type ScreenMode =
   | { type: 'tabs' }
   | { type: 'app-detail'; appId: string }
   | { type: 'channel'; channelId: string }
+  | { type: 'creator-hub' }
   | { type: 'create-channel' }
   | { type: 'creator-studio' }
   | { type: 'owner-studio' };
@@ -240,5 +241,33 @@ export function areAllGuidelinesViolated(g: AccountGuidelines): boolean {
     g.copiedCopyrightedApps !== 'none' &&
     g.safetyPolicyViolations !== 'none' &&
     g.communityConduct !== 'none'
+  );
+}
+
+/**
+ * Strictly matches ONLY the official company DTC channel (Novexar DTC / Novixia DTC).
+ * Requires channel.isOfficial === true AND name/handle containing novexar or novixia.
+ */
+export function isOfficialCompanyDtcChannel(
+  channel?: Pick<Channel, 'isOfficial' | 'name' | 'handle'> | null
+): boolean {
+  if (!channel || !channel.isOfficial) return false;
+  const hay = `${channel.name || ''} ${channel.handle || ''}`.toLowerCase();
+  return hay.includes('novexar') || hay.includes('novixia');
+}
+
+export const RESERVED_BRAND_ERROR =
+  'Reserved name not allowed — you cannot use "Novexar" or "Novexa" in a channel name, handle, description, or password.';
+
+export function containsReservedBrandTerm(value: string): boolean {
+  if (!value) return false;
+  const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (
+    normalized.includes('novexar') ||
+    normalized.includes('novexa') ||
+    normalized.includes('novixia') ||
+    normalized.includes('novexatbc') ||
+    normalized.includes('novexadtc') ||
+    normalized.includes('novexamarket')
   );
 }

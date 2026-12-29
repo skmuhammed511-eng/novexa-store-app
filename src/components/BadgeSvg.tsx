@@ -108,21 +108,73 @@ export function MonetizedBadge({ size, className = '', title }: MonetizedBadgePr
   );
 }
 
+export const OFFICIAL_DTC_VIP_BADGE_SRC =
+  '/assets/aistudio/file_0000000068a0920b9736bfa572d592bc_4621f72c.png';
+
+interface OfficialDtcVipBadgeProps {
+  /** Optional explicit pixel size. When omitted, scales proportionally to parent font-size at 1.15em. */
+  size?: number;
+  className?: string;
+  title?: string;
+}
+
+/**
+ * Exclusive uploaded VIP Crown Badge reserved strictly for the official Novexar DTC / Novixia DTC channel.
+ * Original artwork is preserved untouched — only a circular CSS mask removes outer white corners cleanly.
+ */
+export function OfficialDtcVipBadge({
+  size,
+  className = '',
+  title = 'Official Novexar DTC VIP Badge',
+}: OfficialDtcVipBadgeProps) {
+  const boxStyle = size
+    ? { width: `${size}px`, height: `${size}px`, contain: 'layout size' as const }
+    : { width: '1.15em', height: '1.15em', contain: 'layout size' as const };
+
+  return (
+    <span
+      role="img"
+      title={title}
+      aria-label={title}
+      style={boxStyle}
+      className={`relative inline-block shrink-0 rounded-full overflow-hidden select-none align-middle leading-none ${className}`}
+    >
+      <img
+        src={OFFICIAL_DTC_VIP_BADGE_SRC}
+        alt=""
+        aria-hidden="true"
+        loading="eager"
+        decoding="sync"
+        draggable={false}
+        className="w-full h-full block object-cover scale-[1.04] pointer-events-none select-none"
+      />
+    </span>
+  );
+}
+
 interface ChannelBadgesProps {
   badge?: BadgeDefinition | null;
   monetized?: boolean;
+  officialDtc?: boolean;
   size?: number;
   className?: string;
 }
 
 /**
- * Renders verification badge and/or standalone Monetization ('M' + Crown) badge
+ * Renders the exclusive official DTC VIP crown badge, verification badge, and/or standalone Monetization ('M' + Crown) badge
  * with a clean balanced gap matching the channel name's vertical height.
  */
-export function ChannelBadges({ badge, monetized, size, className = '' }: ChannelBadgesProps) {
-  if (!badge && !monetized) return null;
+export function ChannelBadges({
+  badge,
+  monetized,
+  officialDtc,
+  size,
+  className = '',
+}: ChannelBadgesProps) {
+  if (!badge && !monetized && !officialDtc) return null;
   return (
-    <span className={`inline-flex items-center gap-[0.35em] shrink-0 leading-none ${className}`}>
+    <span className={`inline-flex items-center gap-[0.3em] shrink-0 leading-none ${className}`}>
+      {officialDtc && <OfficialDtcVipBadge size={size} />}
       {badge && <BadgeSvg badge={badge} size={size} />}
       {monetized && <MonetizedBadge size={size} />}
     </span>

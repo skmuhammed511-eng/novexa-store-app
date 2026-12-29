@@ -22,7 +22,12 @@ import {
 import { Translations } from '../i18n/translations';
 import { OWNER_EMAIL } from '../lib/firebase';
 import { buildChannelShareUrl } from '../services/novexStoreService';
-import { areAllGuidelinesClean, Channel, StoreApp } from '../types/store';
+import {
+  areAllGuidelinesClean,
+  Channel,
+  isOfficialCompanyDtcChannel,
+  StoreApp,
+} from '../types/store';
 import { AppCard } from './AppCard';
 import { AppLogo } from './AppLogo';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
@@ -190,7 +195,12 @@ export function ChannelPage({
               <div className="min-w-0 flex-1">
                 <h1 className="flex items-center gap-[0.35em] text-[22px] sm:text-2xl font-bold text-[#0f172a] leading-tight min-w-0">
                   <span className="truncate">{channel.name}</span>
-                  <ChannelBadges badge={highestBadge} monetized={isMonetized} className="shrink-0" />
+                  <ChannelBadges
+                    badge={highestBadge}
+                    monetized={isMonetized}
+                    officialDtc={isOfficialCompanyDtcChannel(channel)}
+                    className="shrink-0"
+                  />
                 </h1>
                 <p className="font-sans font-semibold text-sm text-[#0266b8] mt-0.5 truncate">
                   LCC: {channel.handle}

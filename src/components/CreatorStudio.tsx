@@ -36,8 +36,11 @@ import {
   areAllGuidelinesClean,
   Channel,
   ChannelAppeal,
+  containsReservedBrandTerm,
   GUIDELINE_LABELS,
+  isOfficialCompanyDtcChannel,
   NewAppInput,
+  RESERVED_BRAND_ERROR,
   StoreApp,
 } from '../types/store';
 import { AppLogo } from './AppLogo';
@@ -133,6 +136,13 @@ export function CreatorStudio({
       onToast('Channel name is required.');
       return;
     }
+    if (
+      !channel.isOfficial &&
+      (containsReservedBrandTerm(editName) || containsReservedBrandTerm(editDesc))
+    ) {
+      onToast(RESERVED_BRAND_ERROR);
+      return;
+    }
     setSavingEdit(true);
     try {
       await onUpdateChannelDetails(channel.id, {
@@ -174,13 +184,16 @@ export function CreatorStudio({
   }, [channel.totalUsageSeconds, channelApps]);
 
   const highestBadge = getHighestBadge(channel.supporters);
-  const allGuidelinesClean = areAllGuidelinesClean(channel.guidelines);
+  const isCompanyDtc = isOfficialCompanyDtcChannel(channel);
+  const allGuidelinesClean = isCompanyDtc ? true : areAllGuidelinesClean(channel.guidelines);
   const isMonetized = Boolean(channel.monetized && allGuidelinesClean);
 
-  // Exact 3 Progress Criteria + 5 Guidelines
-  const critSupporters = channel.supporters >= 300;
-  const critAutoPlays = uniqueAutoPlays >= 1000 || totalAutoPlays >= 3000;
-  const critUsageTime = totalUsageMinutes >= 1200;
+  // Exact 3 Progress Criteria + 5 Guidelines (fulfilled cleanly for official company DTC channel)
+  const critSupporters = isCompanyDtc ? true : channel.supporters >= 300;
+  const critAutoPlays = isCompanyDtc
+    ? true
+    : uniqueAutoPlays >= 1000 || totalAutoPlays >= 3000;
+  const critUsageTime = isCompanyDtc ? true : totalUsageMinutes >= 1200;
   const allCriteriaMet = critSupporters && critAutoPlays && critUsageTime && allGuidelinesClean;
 
   const handleUploadAppLogo = (e: ChangeEvent<HTMLInputElement>) => {
@@ -389,7 +402,12 @@ export function CreatorStudio({
           <div className="min-w-0">
             <h1 className="flex items-center gap-[0.35em] font-bold text-base sm:text-lg text-[#0f172a] leading-tight min-w-0">
               <span className="truncate">{channel.name}</span>
-              <ChannelBadges badge={highestBadge} monetized={isMonetized} className="shrink-0" />
+              <ChannelBadges
+                badge={highestBadge}
+                monetized={isMonetized}
+                officialDtc={isCompanyDtc}
+                className="shrink-0"
+              />
             </h1>
             <p className="font-sans font-semibold text-xs text-[#0266b8] truncate">
               LCC: {channel.handle}
@@ -974,23 +992,39 @@ export function CreatorStudio({
             <div className="space-y-4">
               <BlueProgressRow
                 title={t.monetizationGoal1}
-                current={channel.supporters}
+                current={isCompanyDtc ? 300 : channel.supporters}
                 target={300}
-                detail={`${channel.supporters.toLocaleString()} / 300`}
+                detail={
+                  isCompanyDtc
+                    ? '300 / 300'
+                    : `${channel.supporters.toLocaleString()} / 300`
+                }
                 met={critSupporters}
               />
               <BlueProgressRow
                 title={t.monetizationGoal2}
-                current={Math.max(uniqueAutoPlays / 1000, totalAutoPlays / 3000) * 100}
+                current={
+                  isCompanyDtc
+                    ? 100
+                    : Math.max(uniqueAutoPlays / 1000, totalAutoPlays / 3000) * 100
+                }
                 target={100}
-                detail={`${uniqueAutoPlays.toLocaleString()} / 1,000 · ${totalAutoPlays.toLocaleString()} / 3,000`}
+                detail={
+                  isCompanyDtc
+                    ? '1,000 / 1,000 · 3,000 / 3,000'
+                    : `${uniqueAutoPlays.toLocaleString()} / 1,000 · ${totalAutoPlays.toLocaleString()} / 3,000`
+                }
                 met={critAutoPlays}
               />
               <BlueProgressRow
                 title={t.monetizationGoal3}
-                current={totalUsageMinutes}
+                current={isCompanyDtc ? 1200 : totalUsageMinutes}
                 target={1200}
-                detail={`${totalUsageMinutes.toLocaleString()} / 1,200 min (${(totalUsageMinutes / 60).toFixed(1)} / 20h)`}
+                detail={
+                  isCompanyDtc
+                    ? '1,200 / 1,200 min (20.0 / 20h)'
+                    : `${totalUsageMinutes.toLocaleString()} / 1,200 min (${(totalUsageMinutes / 60).toFixed(1)} / 20h)`
+                }
                 met={critUsageTime}
               />
             </div>
@@ -1011,7 +1045,7 @@ export function CreatorStudio({
             </div>
             <div className="space-y-2">
               {GUIDELINE_LABELS.map((item) => {
-                const status = channel.guidelines[item.key] || 'none';
+                const status = isCompanyDtc ? 'none' : channel.guidelines[item.key] || 'none';
                 return (
                   <div
                     key={item.key}

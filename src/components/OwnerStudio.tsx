@@ -49,6 +49,7 @@ import {
   GUIDELINE_LABELS,
   GuidelineKey,
   GuidelineState,
+  isOfficialCompanyDtcChannel,
   NewAppInput,
   StoreApp,
   SupportTicket,
@@ -262,7 +263,7 @@ export function OwnerStudio({
       totalAutoPlays: 0,
       totalUsageSeconds: 0,
       guidelines: { ...DEFAULT_GUIDELINES },
-      monetized: true,
+      monetized: false,
       suspended: false,
       isOfficial: true,
       showPublicCounts: false,
@@ -277,9 +278,7 @@ export function OwnerStudio({
 
   const officialChannels = channels.filter((c) => c.isOfficial);
   const canCreateMoreOfficial = officialChannels.length < MAX_OFFICIAL_CHANNELS;
-  const hasNovixiaOfficial = officialChannels.some((c) =>
-    c.name.toLowerCase().includes('novixia') || c.handle.toLowerCase().includes('novixia')
-  );
+  const hasCompanyDtcOfficial = officialChannels.some((c) => isOfficialCompanyDtcChannel(c));
   const selectedPubChannel =
     officialChannels.find((c) => c.id === pubChannelId) ||
     officialChannels[0] ||
@@ -685,18 +684,18 @@ export function OwnerStudio({
                 permanently.
               </p>
 
-              {!hasNovixiaOfficial && (
+              {!hasCompanyDtcOfficial && (
                 <button
                   type="button"
                   onClick={() => {
-                    setOffName('Novixia DTC');
-                    setOffHandle('NovixiaDTC');
-                    setOffDesc('Official Novixia DTC company channel on Novexa Store.');
+                    setOffName('Novexar DTC');
+                    setOffHandle('NovexarDTC');
+                    setOffDesc('Official Novexar DTC company channel on Novexa Store.');
                   }}
                   className="secondary-btn h-[40px] px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                  Fill: Novixia DTC (@NovixiaDTC)
+                  Fill: Novexar DTC (@NovexarDTC)
                 </button>
               )}
 
@@ -791,7 +790,12 @@ export function OwnerStudio({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-[0.35em] text-base font-bold text-[#0f172a] min-w-0">
                           <h2 className="truncate">{ch.name}</h2>
-                          <ChannelBadges badge={badge} monetized={isMonetized} className="shrink-0" />
+                          <ChannelBadges
+                            badge={badge}
+                            monetized={isMonetized}
+                            officialDtc={isOfficialCompanyDtcChannel(ch)}
+                            className="shrink-0"
+                          />
                           {ch.suspended && (
                             <span className="text-[11px] font-bold text-rose-600 shrink-0">
                               SUSPENDED

@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { OWNER_EMAIL, SUPPORT_GMAIL } from '../lib/firebase';
 import { novexStoreService, QUICK_SYSTEM_AVATARS } from '../services/novexStoreService';
-import { NovexaAccount } from '../types/store';
+import {
+  containsReservedBrandTerm,
+  NovexaAccount,
+  RESERVED_BRAND_ERROR,
+} from '../types/store';
 
 interface AuthModalProps {
   open: boolean;
@@ -140,6 +144,11 @@ export function AuthModal({
       setMailError('STP Code is required for login.');
       return;
     }
+    const localPart = isFullEmail ? rawId.split('@')[0] : rawId;
+    if (containsReservedBrandTerm(localPart) || containsReservedBrandTerm(mailPassword)) {
+      setMailError(RESERVED_BRAND_ERROR);
+      return;
+    }
 
     const finalEmail = isFullEmail ? rawId.toLowerCase() : `${idClean}@novexa.mail`;
     const accountId = isFullEmail
@@ -167,6 +176,10 @@ export function AuthModal({
     const cleanHandle = keyHandle.trim();
     if (!cleanHandle || /\s/.test(cleanHandle)) {
       setKeyError('Handle cannot be empty or contain spaces.');
+      return;
+    }
+    if (containsReservedBrandTerm(cleanHandle)) {
+      setKeyError(RESERVED_BRAND_ERROR);
       return;
     }
     const cleanId = keySixId.trim().toUpperCase();

@@ -9,8 +9,10 @@ import {
 import {
   CHANNEL_CATEGORIES,
   Channel,
+  containsReservedBrandTerm,
   DEFAULT_GUIDELINES,
   NovexaAccount,
+  RESERVED_BRAND_ERROR,
 } from '../types/store';
 import { ConfettiBurst } from './ConfettiBurst';
 import { ImageCropperModal } from './ImageCropperModal';
@@ -108,8 +110,12 @@ export function CreateChannelFlow({
     const rawHandle = handle.trim().replace(/^@/, '');
     if (!isValidMixedCaseHandle(rawHandle)) {
       setStepError(
-        'Studio Handle must be 3–24 characters with MIXED uppercase & lowercase letters (e.g. @NovexaHub).'
+        'Studio Handle must be 3–24 characters with MIXED uppercase & lowercase letters (e.g. @CreatorHub).'
       );
+      return;
+    }
+    if (containsReservedBrandTerm(channelName) || containsReservedBrandTerm(rawHandle)) {
+      setStepError(RESERVED_BRAND_ERROR);
       return;
     }
     setStep(3);
@@ -128,6 +134,14 @@ export function CreateChannelFlow({
     }
     if (!country.trim()) {
       setStepError('Country is required.');
+      return;
+    }
+    if (
+      containsReservedBrandTerm(channelName) ||
+      containsReservedBrandTerm(handle) ||
+      containsReservedBrandTerm(description)
+    ) {
+      setStepError(RESERVED_BRAND_ERROR);
       return;
     }
 

@@ -1,39 +1,35 @@
 import {
   Bookmark,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
   Download,
   Globe,
   Info,
-  LayoutDashboard,
   Mail,
   MessageSquarePlus,
-  PlusCircle,
   RefreshCw,
   Share2,
   ShieldCheck,
   UploadCloud,
   X,
 } from 'lucide-react';
-import { LANGUAGE_OPTIONS, Translations } from '../i18n/translations';
+import { Translations } from '../i18n/translations';
 import { APPEALS_EMAIL, SUPPORT_GMAIL } from '../lib/firebase';
-import { Channel, LanguageCode } from '../types/store';
+import { LanguageCode } from '../types/store';
+import { getLanguageDisplayMeta } from './LanguageSelectorSheet';
 
 interface SideDrawerProps {
   open: boolean;
   onClose: () => void;
   t: Translations;
   language: LanguageCode;
-  onChangeLanguage: (lang: LanguageCode) => void;
-  hasDeviceChannel: boolean;
-  userChannel: Channel | null;
   savedCount: number;
   recentCount: number;
   isInstalled: boolean;
   checkingUpdate?: boolean;
+  onOpenLanguageSelector: () => void;
   onOpenSaved: () => void;
   onOpenRecent: () => void;
   onSubmitApp: () => void;
@@ -41,8 +37,6 @@ interface SideDrawerProps {
   onInstallApp: () => void;
   onCheckUpdates: () => void;
   onOpenInfoModal: (section: 'safety' | 'privacy') => void;
-  onCreateChannel: () => void;
-  onViewChannel: () => void;
   onOpenSupport: () => void;
   onCopyText: (text: string, label: string) => void;
 }
@@ -52,13 +46,11 @@ export function SideDrawer({
   onClose,
   t,
   language,
-  onChangeLanguage,
-  hasDeviceChannel,
-  userChannel,
   savedCount,
   recentCount,
   isInstalled,
   checkingUpdate = false,
+  onOpenLanguageSelector,
   onOpenSaved,
   onOpenRecent,
   onSubmitApp,
@@ -66,12 +58,12 @@ export function SideDrawer({
   onInstallApp,
   onCheckUpdates,
   onOpenInfoModal,
-  onCreateChannel,
-  onViewChannel,
   onOpenSupport,
   onCopyText,
 }: SideDrawerProps) {
   if (!open) return null;
+
+  const langMeta = getLanguageDisplayMeta(language);
 
   return (
     <div
@@ -122,9 +114,59 @@ export function SideDrawer({
           </button>
         </div>
 
-        {/* Scrollable Middle Area */}
+        {/* Scrollable Middle Area — Strict Top-to-Bottom Order */}
         <div className="flex-1 overflow-y-auto thin-scrollbar p-3.5 space-y-3.5">
-          {/* 1. Quick Library Card */}
+          {/* 1. App Language Card (FIRST at the top) */}
+          <section className="space-y-1.5">
+            <button
+              type="button"
+              onClick={onOpenLanguageSelector}
+              className="w-full min-h-[58px] px-3.5 py-2.5 rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] flex items-center justify-between gap-3 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="h-9 w-9 rounded-xl bg-sky-50 border border-sky-200/80 text-[#0266b8] flex items-center justify-center shrink-0">
+                  <Globe className="h-4.5 w-4.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 leading-tight">
+                    {t.language}
+                  </span>
+                  <span className="block text-sm font-bold text-[#0f172a] truncate mt-0.5">
+                    {langMeta.nativeName}
+                    {langMeta.englishName !== langMeta.nativeName
+                      ? ` · ${langMeta.englishName}`
+                      : ''}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+            </button>
+          </section>
+
+          {/* 2. Official Support & Contact Card (ONLY the two copyable emails) */}
+          <section className="space-y-1.5">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
+              <Mail className="h-3.5 w-3.5 text-[#0266b8]" />
+              {t.officialSupport}
+            </p>
+            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] p-3 space-y-2">
+              {[SUPPORT_GMAIL, APPEALS_EMAIL].map((mail) => (
+                <button
+                  key={mail}
+                  type="button"
+                  onClick={() => onCopyText(mail, 'Link Copied!')}
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-full secondary-btn flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <span className="font-sans text-xs font-semibold text-[#0f172a] break-all">
+                    {mail}
+                  </span>
+                  <Copy className="h-3.5 w-3.5 text-slate-700 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* 3. Quick Library Card */}
           <section className="space-y-1.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
               Quick Library
@@ -203,7 +245,7 @@ export function SideDrawer({
             </div>
           </section>
 
-          {/* 2. Store & Ecosystem Card */}
+          {/* 4. Store & Ecosystem Card */}
           <section className="space-y-1.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
               Store &amp; Ecosystem
@@ -282,72 +324,6 @@ export function SideDrawer({
             </div>
           </section>
 
-          {/* 3. Preferences Card (App Language) */}
-          <section className="space-y-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
-              Preferences
-            </p>
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] p-3 space-y-2">
-              <label
-                htmlFor="global-lang-select"
-                className="flex items-center gap-1.5 text-xs font-bold text-slate-700 px-0.5"
-              >
-                <Globe className="h-3.5 w-3.5 text-[#0266b8]" />
-                {t.language}
-              </label>
-              <div className="relative">
-                <select
-                  id="global-lang-select"
-                  value={language}
-                  onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
-                  className="w-full h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-slate-50 border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                >
-                  {LANGUAGE_OPTIONS.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.displayLabel}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="h-4 w-4 text-slate-700 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-          </section>
-
-          {/* 4. Official Support & Contact (KEEP EXISTING EXACTLY) */}
-          <section className="space-y-1.5">
-            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1.5">
-              <Mail className="h-3.5 w-3.5 text-[#0266b8]" />
-              {t.officialSupport}
-            </p>
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] p-3 space-y-2.5">
-              {[SUPPORT_GMAIL, APPEALS_EMAIL].map((mail) => (
-                <button
-                  key={mail}
-                  type="button"
-                  onClick={() => onCopyText(mail, 'Link Copied!')}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-full secondary-btn flex items-center justify-between gap-2 text-left cursor-pointer"
-                >
-                  <span className="font-sans text-xs font-semibold text-[#0f172a] break-all">
-                    {mail}
-                  </span>
-                  <Copy className="h-3.5 w-3.5 text-slate-700 shrink-0" />
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenSupport();
-                }}
-                className="emerald-btn w-full h-[44px] px-4 text-xs sm:text-sm inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
-              >
-                <MessageSquarePlus className="h-4 w-4 shrink-0" />
-                <span className="truncate">{t.inAppSupport}</span>
-              </button>
-            </div>
-          </section>
-
           {/* 5. Trust & Info Footer */}
           <footer className="pt-1 pb-2 text-center space-y-2">
             <div className="flex items-center justify-center gap-3 text-xs font-semibold text-[#0266b8]">
@@ -383,36 +359,19 @@ export function SideDrawer({
           </footer>
         </div>
 
-        {/* 6. Pinned Bottom Button with safe-area bottom padding */}
+        {/* Fixed Pinned Bottom Footer — In-App Support / Appeal Chat */}
         <div className="px-4 pt-3 pb-drawer-safe bg-white border-t border-slate-200 shrink-0">
-          {hasDeviceChannel ? (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onViewChannel();
-              }}
-              className="autoplay-btn w-full h-[48px] px-5 text-sm inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
-            >
-              <LayoutDashboard className="h-4 w-4 shrink-0" />
-              <span className="truncate">
-                {t.viewChannel}
-                {userChannel ? ` (${userChannel.handle})` : ''}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onCreateChannel();
-              }}
-              className="install-btn w-full h-[48px] px-5 text-sm inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
-            >
-              <PlusCircle className="h-4 w-4 shrink-0" />
-              <span className="truncate">{t.createChannel}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSupport();
+            }}
+            className="emerald-btn w-full h-[48px] px-5 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 text-center leading-snug cursor-pointer"
+          >
+            <MessageSquarePlus className="h-4 w-4 shrink-0" />
+            <span className="truncate">{t.inAppSupport}</span>
+          </button>
         </div>
       </aside>
     </div>
