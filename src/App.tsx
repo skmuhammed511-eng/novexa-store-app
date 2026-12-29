@@ -480,7 +480,11 @@ export default function App() {
     input: NewAppInput,
     options?: { initialStatus?: 'pending' | 'approved' }
   ) => {
-    await novexStoreService.submitApp(input, options);
+    const targetChannel = channels.find((c) => c.id === input.channelId);
+    const effectiveOptions = targetChannel?.isOfficial
+      ? { initialStatus: 'approved' as const }
+      : options;
+    await novexStoreService.submitApp(input, effectiveOptions);
   };
 
   const handleTogglePublicCounts = async (channelId: string, show: boolean) => {
@@ -595,6 +599,11 @@ export default function App() {
   };
 
   const handleCreateOfficialChannel = async (channel: Channel) => {
+    const existingOfficial = channels.filter((c) => c.isOfficial);
+    if (existingOfficial.length >= 2) {
+      showToast('Official channel limit reached (2 / 2).');
+      throw new Error('Limit reached');
+    }
     try {
       await novexStoreService.createChannel(channel, false);
     } catch {
@@ -623,9 +632,24 @@ export default function App() {
     }
   };
 
+  const handleOpenReport = useCallback(
+    (app: StoreApp) => {
+      const ch = channels.find((c) => c.id === app.channelId);
+      if (ch?.isOfficial) return;
+      setReportingApp(app);
+    },
+    [channels]
+  );
+
   const handleSubmitReport = async (
     input: Omit<AppReport, 'id' | 'status' | 'createdAt'>
   ) => {
+    const app = apps.find((a) => a.id === input.appId);
+    const ch = app ? channels.find((c) => c.id === app.channelId) : undefined;
+    if (ch?.isOfficial) {
+      showToast('Official channels cannot be reported.');
+      return;
+    }
     try {
       await novexStoreService.submitAppReport(input);
       showToast('Report submitted to Owner!');
@@ -714,7 +738,7 @@ export default function App() {
             onAutoPlay={handleAutoPlay}
             onToggleSave={handleToggleSave}
             onShare={(a) => void handleShareApp(a)}
-            onReport={(a) => setReportingApp(a)}
+            onReport={handleOpenReport}
             onOpenChannel={openChannelPage}
             onZoomLogo={setZoomTarget}
           />
@@ -871,14 +895,16 @@ export default function App() {
                       <Share2 className="h-4 w-4" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setReportingApp(deepLinkApp)}
-                      aria-label={t.reportApp}
-                      className="min-h-[50px] min-w-[50px] rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
-                    >
-                      <Flag className="h-4 w-4" />
-                    </button>
+                    {!ch?.isOfficial && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReport(deepLinkApp)}
+                        aria-label={t.reportApp}
+                        className="min-h-[50px] min-w-[50px] rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
+                      >
+                        <Flag className="h-4 w-4" />
+                      </button>
+                    )}
 
                     <a
                       href={deepLinkApp.url}
@@ -921,7 +947,7 @@ export default function App() {
             onAutoPlay={handleAutoPlay}
             onToggleSave={handleToggleSave}
             onShareApp={(a) => void handleShareApp(a)}
-            onReportApp={(a) => setReportingApp(a)}
+            onReportApp={handleOpenReport}
             onZoomLogo={setZoomTarget}
             onCopyText={(txt, msg) => void copyToClipboard(txt, msg)}
           />
@@ -975,10 +1001,6 @@ export default function App() {
             appeals={appeals}
             isUnlocked={ownerUnlocked}
             onUnlock={() => setOwnerUnlocked(true)}
-            onLock={() => {
-              setOwnerUnlocked(false);
-              setOwnerSelectedChannelId(null);
-            }}
             onBack={handleBackToStore}
             onCreateOfficialChannel={handleCreateOfficialChannel}
             onPublishApp={handlePublishApp}
@@ -1180,7 +1202,9 @@ export default function App() {
                 savedApps={savedApps}
                 channels={channels}
                 savedAppIds={savedAppIds}
-                isOwnerAuthenticated={ownerUnlocked}
+                isOwnerAuthenticated={
+                  ownerUnlocked && (!activeAccount || activeAccount.id === 'NOVEXATBC')
+                }
                 onOpenOwnerStudio={() => {
                   setScreen({ type: 'owner-studio' });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1192,7 +1216,7 @@ export default function App() {
                 onAutoPlay={handleAutoPlay}
                 onToggleSave={handleToggleSave}
                 onShare={(a) => void handleShareApp(a)}
-                onReport={(a) => setReportingApp(a)}
+                onReport={handleOpenReport}
                 onOpenChannel={openChannelPage}
                 onZoomLogo={setZoomTarget}
               />
@@ -1310,6 +1334,7 @@ export default function App() {
         open={authOpen}
         onClose={() => setAuthOpen(false)}
         savedAccounts={savedAccounts}
+        isOwnerAuthenticated={ownerUnlocked}
         onAuthenticated={handleAuthenticated}
         onToast={showToast}
       />
@@ -1317,9 +1342,12 @@ export default function App() {
       {/* Full-Screen In-App Auto Play Viewer */}
       <AutoPlayModal
         app={playingApp}
+        isOfficial={Boolean(
+          playingApp && channels.find((c) => c.id === playingApp.channelId)?.isOfficial
+        )}
         onClose={() => setPlayingApp(null)}
         onShare={(a) => void handleShareApp(a)}
-        onReport={(a) => setReportingApp(a)}
+        onReport={handleOpenReport}
         onZoomLogo={setZoomTarget}
         onRecordUsageSeconds={handleRecordUsageSeconds}
       />

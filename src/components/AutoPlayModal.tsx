@@ -14,6 +14,7 @@ import { LogoZoomTarget } from './LogoZoomModal';
 
 interface AutoPlayModalProps {
   app: StoreApp | null;
+  isOfficial?: boolean;
   onClose: () => void;
   onShare: (app: StoreApp) => void;
   onReport: (app: StoreApp) => void;
@@ -23,6 +24,7 @@ interface AutoPlayModalProps {
 
 export function AutoPlayModal({
   app,
+  isOfficial = false,
   onClose,
   onShare,
   onReport,
@@ -134,14 +136,16 @@ export function AutoPlayModal({
             <Share2 className="h-4 w-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => onReport(app)}
-            aria-label="Report App"
-            className="p-2 text-slate-700 hover:text-red-600 hover:bg-red-50 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
-          >
-            <Flag className="h-4 w-4" />
-          </button>
+          {!isOfficial && (
+            <button
+              type="button"
+              onClick={() => onReport(app)}
+              aria-label="Report App"
+              className="p-2 text-slate-700 hover:text-red-600 hover:bg-red-50 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
+            >
+              <Flag className="h-4 w-4" />
+            </button>
+          )}
 
           <a
             href={app.url}

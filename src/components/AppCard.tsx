@@ -39,6 +39,7 @@ export function AppCard({
   onZoomLogo,
 }: AppCardProps) {
   const badge = channel ? getHighestBadge(channel.supporters) : null;
+  const isOfficial = Boolean(channel?.isOfficial);
   const isMonetized = Boolean(channel && channel.monetized && areAllGuidelinesClean(channel.guidelines));
   // Privacy rule: Hide play/view counts on public cards BY DEFAULT unless creator enables it
   const showCounts = Boolean(channel?.showPublicCounts);
@@ -133,15 +134,17 @@ export function AppCard({
           <Share2 className="h-4 w-4" />
         </button>
 
-        {/* Report App */}
-        <button
-          type="button"
-          onClick={() => onReport(app)}
-          aria-label="Report app"
-          className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn inline-flex items-center justify-center text-slate-700 hover:text-red-600 cursor-pointer"
-        >
-          <Flag className="h-4 w-4" />
-        </button>
+        {/* Report App — hidden on protected Official Channel apps */}
+        {!isOfficial && (
+          <button
+            type="button"
+            onClick={() => onReport(app)}
+            aria-label="Report app"
+            className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn inline-flex items-center justify-center text-slate-700 hover:text-red-600 cursor-pointer"
+          >
+            <Flag className="h-4 w-4" />
+          </button>
+        )}
       </div>
     </article>
   );

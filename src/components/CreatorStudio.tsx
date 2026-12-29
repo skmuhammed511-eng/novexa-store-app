@@ -94,12 +94,7 @@ export function CreatorStudio({
   const [logoUrl, setLogoUrl] = useState('');
   const [category, setCategory] = useState<AppCategory>('Tools');
   const [description, setDescription] = useState('');
-  const [publishLive, setPublishLive] = useState(isOfficialStudio);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setPublishLive(isOfficialStudio);
-  }, [isOfficialStudio]);
 
   // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description)
   const [editOpen, setEditOpen] = useState(false);
@@ -216,7 +211,7 @@ export function CreatorStudio({
     }
     setSubmitting(true);
     try {
-      const status = isOfficialStudio && publishLive ? 'approved' : 'pending';
+      const status = isOfficialStudio || channel.isOfficial ? 'approved' : 'pending';
       await onPublishApp(
         {
           name,
@@ -506,13 +501,15 @@ export function CreatorStudio({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="surface-card rounded-2xl p-3.5 text-center">
-              <p className="text-[11px] font-medium text-slate-600">Supporters</p>
-              <p className="font-sans text-lg font-bold text-pink-700 tabular-nums mt-0.5">
-                {channel.supporters.toLocaleString()}
-              </p>
-            </div>
+          <div className={`grid gap-2.5 ${channel.isOfficial ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {!channel.isOfficial && (
+              <div className="surface-card rounded-2xl p-3.5 text-center">
+                <p className="text-[11px] font-medium text-slate-600">Supporters</p>
+                <p className="font-sans text-lg font-bold text-pink-700 tabular-nums mt-0.5">
+                  {channel.supporters.toLocaleString()}
+                </p>
+              </div>
+            )}
             <div className="surface-card rounded-2xl p-3.5 text-center">
               <p className="text-[11px] font-medium text-slate-600">Plays</p>
               <p className="font-sans text-lg font-bold text-[#0266b8] tabular-nums mt-0.5">
@@ -603,20 +600,22 @@ export function CreatorStudio({
       {/* 2. ANALYTICS */}
       {tab === 'analytics' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <div className="surface-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-slate-600">Supporters</p>
-              <p className="font-sans text-2xl font-bold text-pink-700 tabular-nums mt-1">
-                {channel.supporters.toLocaleString()}
-              </p>
-            </div>
+          <div className={`grid gap-3 ${channel.isOfficial ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
+            {!channel.isOfficial && (
+              <div className="surface-card rounded-2xl p-4">
+                <p className="text-xs font-medium text-slate-600">Supporters</p>
+                <p className="font-sans text-2xl font-bold text-pink-700 tabular-nums mt-1">
+                  {channel.supporters.toLocaleString()}
+                </p>
+              </div>
+            )}
             <div className="surface-card rounded-2xl p-4">
               <p className="text-xs font-medium text-slate-600">Auto Plays</p>
               <p className="font-sans text-2xl font-bold text-[#0266b8] tabular-nums mt-1">
                 {totalAutoPlays.toLocaleString()}
               </p>
             </div>
-            <div className="surface-card rounded-2xl p-4 col-span-2 sm:col-span-1">
+            <div className={`surface-card rounded-2xl p-4 ${channel.isOfficial ? '' : 'col-span-2 sm:col-span-1'}`}>
               <p className="text-xs font-medium text-slate-600">Lifetime Usage</p>
               <p className="font-sans text-2xl font-bold text-emerald-700 tabular-nums mt-1">
                 {(totalUsageMinutes / 60).toFixed(1)}h
@@ -680,8 +679,8 @@ export function CreatorStudio({
             <p className="text-xs text-slate-600 mt-1">
               Requires a valid{' '}
               <span className="font-sans font-semibold text-[#0266b8]">https://</span> URL.{' '}
-              {isOfficialStudio
-                ? 'Official channel apps can publish live immediately or stay pending for review.'
+              {isOfficialStudio || channel.isOfficial
+                ? 'Official channel apps publish live immediately with no approval required.'
                 : 'Submissions stay pending until approved by the Owner.'}
             </p>
           </div>
@@ -753,23 +752,16 @@ export function CreatorStudio({
             className="w-full p-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
           />
 
-          {isOfficialStudio && (
-            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 cursor-pointer">
+          {(isOfficialStudio || channel.isOfficial) && (
+            <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
               <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold text-[#0f172a]">
-                  Publish Live Immediately
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  Skips the pending queue so visitors can Auto Play right away.
+                <p className="text-xs sm:text-sm font-bold">Direct Live Publish Active</p>
+                <p className="text-[11px] text-emerald-800">
+                  No approval needed — appears immediately in Novexa Store for all visitors.
                 </p>
               </div>
-              <input
-                type="checkbox"
-                checked={publishLive}
-                onChange={(e) => setPublishLive(e.target.checked)}
-                className="h-5 w-5 accent-indigo-600 cursor-pointer shrink-0"
-              />
-            </label>
+            </div>
           )}
 
           <button
@@ -779,7 +771,7 @@ export function CreatorStudio({
           >
             {submitting
               ? 'Publishing...'
-              : isOfficialStudio && publishLive
+              : isOfficialStudio || channel.isOfficial
                 ? 'Publish Live Now'
                 : 'Submit for Approval'}
           </button>

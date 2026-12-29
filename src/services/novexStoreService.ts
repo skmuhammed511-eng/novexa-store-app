@@ -629,6 +629,7 @@ export const novexStoreService = {
     key: GuidelineKey,
     value: GuidelineState
   ): Promise<void> {
+    if (channel.isOfficial) return;
     const nextGuidelines: AccountGuidelines = {
       ...DEFAULT_GUIDELINES,
       ...channel.guidelines,

@@ -17,6 +17,7 @@ interface AuthModalProps {
   open: boolean;
   onClose: () => void;
   savedAccounts: NovexaAccount[];
+  isOwnerAuthenticated?: boolean;
   onAuthenticated: (account: NovexaAccount, openOwnerStudio?: boolean) => void;
   onToast: (msg: string) => void;
 }
@@ -44,6 +45,7 @@ export function AuthModal({
   open,
   onClose,
   savedAccounts,
+  isOwnerAuthenticated = false,
   onAuthenticated,
   onToast,
 }: AuthModalProps) {
@@ -314,10 +316,12 @@ export function AuthModal({
 
           {mode === 'account' && (
             <div className="space-y-4">
-              {savedAccounts.length > 0 && (
+              {savedAccounts.filter((acc) => acc.id !== 'NOVEXATBC' || isOwnerAuthenticated).length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-slate-500">Saved Accounts (1-Tap)</p>
-                  {savedAccounts.map((acc) => (
+                  {savedAccounts
+                    .filter((acc) => acc.id !== 'NOVEXATBC' || isOwnerAuthenticated)
+                    .map((acc) => (
                     <button
                       key={acc.id}
                       type="button"
