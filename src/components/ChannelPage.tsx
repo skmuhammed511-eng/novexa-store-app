@@ -50,6 +50,7 @@ interface ChannelPageProps {
   onToggleSupport: (channel: Channel) => void;
   onToggleJoin: (channel: Channel) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenLccPopup: (channel: Channel, options?: { hideViewChannel?: boolean }) => void;
   onOpenStudio: (initialTab?: StudioInitialTab) => void;
   onAutoPlay: (app: StoreApp) => void;
   onToggleSave: (appId: string) => void;
@@ -73,6 +74,7 @@ export function ChannelPage({
   onToggleSupport,
   onToggleJoin,
   onOpenChannel,
+  onOpenLccPopup,
   onOpenStudio,
   onAutoPlay,
   onToggleSave,
@@ -211,39 +213,36 @@ export function ChannelPage({
                   }
                 />
 
-                {/* Stacked Name + Handle Block */}
-                <div className="flex-1 min-w-0 flex flex-col justify-center">
-                  <h1 className="text-[18px] sm:text-xl font-bold text-[#0f172a] leading-tight truncate">
-                    {channel.name}
-                  </h1>
-                  <p className="font-sans font-semibold text-[12px] sm:text-[13px] text-[#0266b8] mt-0.5 truncate leading-snug">
-                    LCC: {channel.handle}
-                  </p>
-                </div>
+                {/* Stacked Name + Handle sitting closely beside enlarged Badges */}
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="min-w-0 flex flex-col justify-center">
+                    <h1 className="text-[18px] sm:text-xl font-bold text-[#0f172a] leading-tight truncate">
+                      {channel.name}
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => onOpenLccPopup(channel, { hideViewChannel: true })}
+                      className="font-sans font-semibold text-[12px] sm:text-[13px] text-[#0266b8] hover:underline mt-0.5 truncate leading-snug text-left cursor-pointer w-fit max-w-full"
+                    >
+                      LCC: {channel.handle}
+                    </button>
+                  </div>
 
-                {/* Enlarged Crystal-Clear Badge(s) Matching Combined Name + Handle Height */}
-                <ChannelBadges
-                  badge={highestBadge}
-                  monetized={isMonetized}
-                  officialDtc={isOfficialCompanyDtcChannel(channel)}
-                  size={42}
-                  className="gap-[6px] shrink-0 items-center"
-                />
+                  {/* Enlarged Crystal-Clear Badge(s) right next to Name + Handle */}
+                  <ChannelBadges
+                    badge={highestBadge}
+                    monetized={isMonetized}
+                    officialDtc={isOfficialCompanyDtcChannel(channel)}
+                    size={44}
+                    className="gap-[6px] shrink-0 items-center"
+                  />
+                </div>
               </div>
 
-              {/* Clean Dynamic Stats Line Below Handle */}
+              {/* Clean Dynamic Stats Line Below Handle — Official channels show only 'Official' */}
               <p className="text-xs sm:text-sm text-slate-600 tabular-nums px-0.5">
                 {channel.isOfficial ? (
-                  <>
-                    <strong className="font-semibold text-[#0f172a]">Official</strong> •{' '}
-                    {approvedChannelApps.length} {t.releasesLabel.toLowerCase()}
-                    {channel.supporters > 0 && (
-                      <>
-                        {' '}
-                        • {channel.supporters.toLocaleString()} {t.supportersLabel.toLowerCase()}
-                      </>
-                    )}
-                  </>
+                  <strong className="font-semibold text-[#0f172a]">Official</strong>
                 ) : (
                   <>
                     <strong className="font-semibold text-[#0f172a]">
@@ -390,6 +389,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />
                 ))
@@ -416,6 +416,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />
                 ))
@@ -442,6 +443,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />
                 ))
@@ -499,9 +501,30 @@ export function ChannelPage({
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 text-xs mt-0.5">
                               {displayHandle && (
-                                <span className="font-sans font-semibold text-[#0266b8] truncate">
-                                  {displayHandle}
-                                </span>
+                                ownedChannel ? (
+                                  <span
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenLccPopup(ownedChannel);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onOpenLccPopup(ownedChannel);
+                                      }
+                                    }}
+                                    className="font-sans font-semibold text-[#0266b8] hover:underline truncate cursor-pointer"
+                                  >
+                                    {displayHandle}
+                                  </span>
+                                ) : (
+                                  <span className="font-sans font-semibold text-[#0266b8] truncate">
+                                    {displayHandle}
+                                  </span>
+                                )
                               )}
                               {displayHandle && (
                                 <span className="text-slate-300" aria-hidden="true">

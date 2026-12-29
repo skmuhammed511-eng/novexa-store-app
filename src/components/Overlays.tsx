@@ -32,6 +32,7 @@ export function SearchOverlay({
   channels,
   onAutoPlay,
   onOpenChannel,
+  onOpenLccPopup,
   placeholder,
 }: {
   open: boolean;
@@ -40,6 +41,7 @@ export function SearchOverlay({
   channels: Channel[];
   onAutoPlay: (app: StoreApp) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenLccPopup?: (channel: Channel) => void;
   placeholder: string;
 }) {
   const [query, setQuery] = useState('');
@@ -186,9 +188,25 @@ export function SearchOverlay({
                       />
                       <div className="min-w-0">
                         <p className="font-semibold text-sm text-[#0f172a] truncate">{app.name}</p>
-                        <p className="font-sans text-xs text-slate-500 truncate">
-                          LCC: {app.channelHandle} · {app.category}
-                        </p>
+                        <div className="flex items-center gap-1 text-xs text-slate-500 truncate">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const targetCh = channels.find((c) => c.id === app.channelId);
+                              if (targetCh && onOpenLccPopup) {
+                                onOpenLccPopup(targetCh);
+                              } else {
+                                onClose();
+                                onOpenChannel(app.channelId);
+                              }
+                            }}
+                            className="font-sans font-semibold text-[#0266b8] hover:underline truncate cursor-pointer"
+                          >
+                            LCC: {app.channelHandle}
+                          </button>
+                          <span aria-hidden="true">·</span>
+                          <span className="shrink-0">{app.category}</span>
+                        </div>
                       </div>
                     </div>
                     <button

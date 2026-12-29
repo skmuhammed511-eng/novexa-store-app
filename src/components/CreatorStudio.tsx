@@ -6,6 +6,7 @@ import {
   Award,
   BarChart3,
   CheckCircle2,
+  DollarSign,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,6 +19,8 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -58,6 +61,7 @@ interface CreatorStudioProps {
   initialTab?: StudioInitialTab;
   onBack: () => void;
   onOpenPublicChannel: (channelId: string) => void;
+  onOpenLccPopup?: (channel: Channel) => void;
   onPublishApp: (input: NewAppInput, options?: { initialStatus?: 'pending' | 'approved' }) => Promise<void>;
   isOfficialStudio?: boolean;
   isOwnerAuthenticated?: boolean;
@@ -85,6 +89,7 @@ export function CreatorStudio({
   initialTab = 'dashboard',
   onBack,
   onOpenPublicChannel,
+  onOpenLccPopup,
   onPublishApp,
   isOfficialStudio = false,
   isOwnerAuthenticated = false,
@@ -204,6 +209,15 @@ export function CreatorStudio({
   const allGuidelinesViolated = isCompanyDtc ? false : areAllGuidelinesViolated(channel.guidelines);
   // IMPORTANT: Reflect persisted monetization state directly — never silently auto-demonetize
   const isMonetized = Boolean(channel.monetized);
+  const joinersCount = Array.isArray(channel.joiners)
+    ? channel.joiners.length
+    : Array.isArray(channel.joinedBy)
+      ? channel.joinedBy.length
+      : 0;
+  const activeViolationsCount = isCompanyDtc
+    ? 0
+    : GUIDELINE_LABELS.filter((item) => (channel.guidelines[item.key] || 'none') !== 'none').length;
+  const estimatedEarnings = Number(channel.estimatedEarnings || 0);
 
   // Exact 3 Progress Criteria + 5 Guidelines (fulfilled cleanly for official company DTC channel)
   const critSupporters = isCompanyDtc ? true : channel.supporters >= 300;
@@ -433,9 +447,13 @@ export function CreatorStudio({
                 className="shrink-0"
               />
             </h1>
-            <p className="font-sans font-semibold text-xs text-[#0266b8] truncate">
+            <button
+              type="button"
+              onClick={() => onOpenLccPopup?.(channel)}
+              className="font-sans font-semibold text-xs text-[#0266b8] hover:underline truncate cursor-pointer block text-left max-w-full"
+            >
               LCC: {channel.handle}
-            </p>
+            </button>
           </div>
         </div>
 
@@ -823,14 +841,46 @@ export function CreatorStudio({
       {/* 4. ACCOUNT STATUS & GUIDELINES + Badges & Unlock Milestones */}
       {tab === 'status' && (
         <div className="space-y-4">
-          <section className="surface-card rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-bold text-base text-[#0f172a]">{t.accountStatusLabel}</h2>
+          <section className="surface-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                    allGuidelinesClean
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-rose-50 border-rose-200 text-rose-600'
+                  }`}
+                >
+                  {allGuidelinesClean ? (
+                    <ShieldCheck className="h-5 w-5" />
+                  ) : (
+                    <AlertTriangle className="h-5 w-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-bold text-base text-[#0f172a] leading-snug">
+                    {t.accountStatusLabel}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {allGuidelinesClean
+                      ? 'In good standing · 0 active violations'
+                      : `${activeViolationsCount} active ${activeViolationsCount === 1 ? 'issue' : 'issues'} requiring attention`}
+                  </p>
+                </div>
+              </div>
               <span
-                className={`text-xs font-semibold px-3 py-1 rounded-full shrink-0 ${
-                  allGuidelinesClean ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 whitespace-nowrap ${
+                  allGuidelinesClean
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
                 }`}
               >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    allGuidelinesClean ? 'bg-emerald-500' : 'bg-rose-500'
+                  }`}
+                />
                 {allGuidelinesClean ? t.allClear : t.actionNeeded}
               </span>
             </div>
@@ -993,158 +1043,287 @@ export function CreatorStudio({
         </div>
       )}
 
-      {/* 5. MONETIZATION — 100% Dynamically Translated to Selected Language */}
+      {/* 5. MONETIZATION — Shows YouTube Studio–style Partner & Earnings Hub once monetized */}
       {tab === 'monetization' && (
         <div className="space-y-4">
-          <section className="rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white p-5 sm:p-6 shadow-md space-y-5">
-            {/* Hero Monetization Badge Unlock Notice */}
-            <div className="rounded-2xl bg-white/10 border border-white/20 p-4 flex items-center gap-3.5">
-              <div className="h-14 w-14 rounded-full bg-white/15 ring-2 ring-amber-300/80 flex items-center justify-center shrink-0">
-                <MonetizedBadge size={46} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-yellow-200">
-                  {t.monetizedBadgeHeroTag}
-                </p>
-                <p className="text-sm font-bold text-white leading-snug mt-0.5">
-                  {channel.monetized ? t.monetizedBadgeUnlockActive : t.monetizedBadgeUnlockTitle}
-                </p>
-                <p className="text-xs text-blue-100 mt-1 leading-relaxed">
-                  {t.monetizedBadgeUnlockDesc}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="font-bold text-lg text-white flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-yellow-300 shrink-0" />
-                  {channel.monetized ? t.monetizationActiveHeading : t.monetizationReqHeading}
-                </h2>
-                <p className="text-xs sm:text-sm text-blue-100 mt-1 leading-relaxed">
-                  {t.monetizationReqSub}
-                </p>
-              </div>
-              <span
-                className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
-                  channel.monetized
-                    ? 'bg-emerald-500 text-white'
-                    : allCriteriaMet
-                      ? 'bg-yellow-400 text-slate-950'
-                      : 'bg-white/20 text-white border border-white/30'
-                }`}
-              >
-                {channel.monetized ? t.active : allCriteriaMet ? t.ready : t.inProgress}
-              </span>
-            </div>
-
-            <div className="space-y-4">
-              <BlueProgressRow
-                title={t.monetizationGoal1}
-                current={isCompanyDtc ? 300 : channel.supporters}
-                target={300}
-                detail={
-                  isCompanyDtc
-                    ? '300 / 300'
-                    : `${channel.supporters.toLocaleString()} / 300`
-                }
-                met={critSupporters}
-              />
-              <BlueProgressRow
-                title={t.monetizationGoal2}
-                current={
-                  isCompanyDtc
-                    ? 100
-                    : Math.max(uniqueAutoPlays / 1000, totalAutoPlays / 3000) * 100
-                }
-                target={100}
-                detail={
-                  isCompanyDtc
-                    ? '1,000 / 1,000 · 3,000 / 3,000'
-                    : `${uniqueAutoPlays.toLocaleString()} / 1,000 · ${totalAutoPlays.toLocaleString()} / 3,000`
-                }
-                met={critAutoPlays}
-              />
-              <BlueProgressRow
-                title={t.monetizationGoal3}
-                current={isCompanyDtc ? 1200 : totalUsageMinutes}
-                target={1200}
-                detail={
-                  isCompanyDtc
-                    ? '1,200 / 1,200 min (20.0 / 20h)'
-                    : `${totalUsageMinutes.toLocaleString()} / 1,200 min (${(totalUsageMinutes / 60).toFixed(1)} / 20h)`
-                }
-                met={critUsageTime}
-              />
-            </div>
-          </section>
-
-          <section className="surface-card rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
-                {t.guidelinesTitle5}
-              </h3>
-              <span
-                className={`text-xs font-bold px-3 py-1 rounded-full ${
-                  allGuidelinesClean ? 'bg-emerald-700 text-white' : 'bg-red-600 text-white'
-                }`}
-              >
-                {allGuidelinesClean ? t.allClear : t.actionNeeded}
-              </span>
-            </div>
-            <div className="space-y-2">
-              {GUIDELINE_LABELS.map((item) => {
-                const status = isCompanyDtc ? 'none' : channel.guidelines[item.key] || 'none';
-                return (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200"
-                  >
-                    <span className="text-xs sm:text-sm font-semibold text-[#0f172a]">
-                      {item.label}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
-                        status === 'none'
-                          ? 'bg-emerald-700 text-white'
-                          : status === 'warning'
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {status === 'none' && <ShieldCheck className="h-3.5 w-3.5" />}
-                      {status === 'warning' && <AlertTriangle className="h-3.5 w-3.5" />}
-                      {status === 'flag' && <Flag className="h-3.5 w-3.5" />}
-                      {status === 'none'
-                        ? t.statusNone
-                        : status === 'warning'
-                          ? t.statusWarning
-                          : t.statusFlag}
-                    </span>
+          {isMonetized ? (
+            <>
+              {/* Partner Program Active Hero Card */}
+              <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-5 sm:p-6 shadow-md space-y-4">
+                <div className="flex items-center gap-4">
+                  <div className="h-16 w-16 rounded-full bg-white/10 ring-2 ring-amber-300/80 flex items-center justify-center shrink-0">
+                    <MonetizedBadge size={50} />
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                        Partner Active
+                      </span>
+                    </div>
+                    <h2 className="font-bold text-lg sm:text-xl text-white leading-tight">
+                      Novexa Partner Program
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Your Monetization (&lsquo;M&rsquo;) badge is permanently unlocked and your
+                      channel has joined the Partner Program for future earning opportunities.
+                    </p>
+                  </div>
+                </div>
 
-          {channel.monetized ? (
-            <div className="emerald-btn w-full min-h-[50px] px-5 rounded-full text-sm flex items-center justify-center gap-2.5">
-              <MonetizedBadge size={24} />
-              <span>{t.monetizationActiveBtn}</span>
-            </div>
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10 text-xs text-slate-300">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                    <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+                    Badge Unlocked &amp; Active
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
+                    <Lock className="h-3 w-3 shrink-0" />
+                    Managed by Platform
+                  </span>
+                </div>
+              </section>
+
+              {/* YouTube Studio–Style Estimated Earnings & Performance Overview */}
+              <section className="surface-card rounded-2xl p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+                      <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                      Estimated Earnings
+                    </p>
+                    <p className="font-sans text-3xl sm:text-4xl font-bold text-[#0f172a] tabular-nums mt-1">
+                      ${estimatedEarnings.toFixed(2)}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Revenue tracking is ready. Future ad, sponsor, and creator payouts will appear
+                      here automatically.
+                    </p>
+                  </div>
+                  <div className="h-10 w-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                    <TrendingUp className="h-5 w-5" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                      <Users className="h-3 w-3 shrink-0" />
+                      Joiners
+                    </p>
+                    <p className="font-sans text-lg font-bold text-[#0f172a] tabular-nums mt-0.5">
+                      {joinersCount.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[11px] font-medium text-slate-500">Total Plays</p>
+                    <p className="font-sans text-lg font-bold text-[#0266b8] tabular-nums mt-0.5">
+                      {totalAutoPlays.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[11px] font-medium text-slate-500">Usage Time</p>
+                    <p className="font-sans text-lg font-bold text-emerald-700 tabular-nums mt-0.5">
+                      {(totalUsageMinutes / 60).toFixed(1)}h
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <p className="text-[11px] font-medium text-slate-500">Releases</p>
+                    <p className="font-sans text-lg font-bold text-[#0f172a] tabular-nums mt-0.5">
+                      {channelApps.length}
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {/* Organized Partner Benefits Summary (No Conditions / No Self-Demonetize) */}
+              <section className="surface-card rounded-2xl p-5 space-y-3">
+                <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                  Unlocked Partner Benefits
+                </h3>
+                <div className="divide-y divide-slate-100">
+                  {[
+                    {
+                      title: 'Golden M Badge Unlocked',
+                      desc: 'Displayed publicly beside your channel name to signify Partner status.',
+                    },
+                    {
+                      title: 'Partner Program Active',
+                      desc: 'Your channel is enrolled — no re-application or activation button needed.',
+                    },
+                    {
+                      title: 'Join Button & Joiners Community Tab',
+                      desc: 'Visitors can join your channel and appear in your dedicated Joiners tab.',
+                    },
+                    {
+                      title: 'Future Earning Opportunities Ready',
+                      desc: 'Eligible for upcoming creator rewards, sponsorships, and revenue payouts.',
+                    },
+                  ].map((benefit) => (
+                    <div key={benefit.title} className="flex items-start gap-3 py-3 first:pt-1 last:pb-1">
+                      <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#0f172a]">
+                          {benefit.title}
+                        </p>
+                        <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                          {benefit.desc}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </>
           ) : (
-            <button
-              type="button"
-              disabled={!allCriteriaMet}
-              onClick={() => setMonetizeFlowOpen(true)}
-              className={`w-full min-h-[50px] px-5 rounded-full font-semibold text-sm inline-flex items-center justify-center gap-2 ${
-                allCriteriaMet
-                  ? 'install-btn cursor-pointer'
-                  : 'bg-slate-200 border border-slate-300 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              {t.monetizationApplyNow}
-            </button>
+            <>
+              <section className="rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white p-5 sm:p-6 shadow-md space-y-5">
+                {/* Hero Monetization Badge Unlock Notice */}
+                <div className="rounded-2xl bg-white/10 border border-white/20 p-4 flex items-center gap-3.5">
+                  <div className="h-14 w-14 rounded-full bg-white/15 ring-2 ring-amber-300/80 flex items-center justify-center shrink-0">
+                    <MonetizedBadge size={46} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-yellow-200">
+                      {t.monetizedBadgeHeroTag}
+                    </p>
+                    <p className="text-sm font-bold text-white leading-snug mt-0.5">
+                      {t.monetizedBadgeUnlockTitle}
+                    </p>
+                    <p className="text-xs text-blue-100 mt-1 leading-relaxed">
+                      {t.monetizedBadgeUnlockDesc}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-bold text-lg text-white flex items-center gap-2">
+                      <Sparkles className="h-5 w-5 text-yellow-300 shrink-0" />
+                      {t.monetizationReqHeading}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-blue-100 mt-1 leading-relaxed">
+                      {t.monetizationReqSub}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
+                      allCriteriaMet
+                        ? 'bg-yellow-400 text-slate-950'
+                        : 'bg-white/20 text-white border border-white/30'
+                    }`}
+                  >
+                    {allCriteriaMet ? t.ready : t.inProgress}
+                  </span>
+                </div>
+
+                <div className="space-y-4">
+                  <BlueProgressRow
+                    title={t.monetizationGoal1}
+                    current={isCompanyDtc ? 300 : channel.supporters}
+                    target={300}
+                    detail={
+                      isCompanyDtc ? '300 / 300' : `${channel.supporters.toLocaleString()} / 300`
+                    }
+                    met={critSupporters}
+                  />
+                  <BlueProgressRow
+                    title={t.monetizationGoal2}
+                    current={
+                      isCompanyDtc
+                        ? 100
+                        : Math.max(uniqueAutoPlays / 1000, totalAutoPlays / 3000) * 100
+                    }
+                    target={100}
+                    detail={
+                      isCompanyDtc
+                        ? '1,000 / 1,000 · 3,000 / 3,000'
+                        : `${uniqueAutoPlays.toLocaleString()} / 1,000 · ${totalAutoPlays.toLocaleString()} / 3,000`
+                    }
+                    met={critAutoPlays}
+                  />
+                  <BlueProgressRow
+                    title={t.monetizationGoal3}
+                    current={isCompanyDtc ? 1200 : totalUsageMinutes}
+                    target={1200}
+                    detail={
+                      isCompanyDtc
+                        ? '1,200 / 1,200 min (20.0 / 20h)'
+                        : `${totalUsageMinutes.toLocaleString()} / 1,200 min (${(totalUsageMinutes / 60).toFixed(1)} / 20h)`
+                    }
+                    met={critUsageTime}
+                  />
+                </div>
+              </section>
+
+              <section className="surface-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                    {t.guidelinesTitle5}
+                  </h3>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 whitespace-nowrap ${
+                      allGuidelinesClean
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        allGuidelinesClean ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                    />
+                    {allGuidelinesClean ? t.allClear : t.actionNeeded}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {GUIDELINE_LABELS.map((item) => {
+                    const status = isCompanyDtc ? 'none' : channel.guidelines[item.key] || 'none';
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200"
+                      >
+                        <span className="text-xs sm:text-sm font-semibold text-[#0f172a]">
+                          {item.label}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
+                            status === 'none'
+                              ? 'bg-emerald-700 text-white'
+                              : status === 'warning'
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-red-600 text-white'
+                          }`}
+                        >
+                          {status === 'none' && <ShieldCheck className="h-3.5 w-3.5" />}
+                          {status === 'warning' && <AlertTriangle className="h-3.5 w-3.5" />}
+                          {status === 'flag' && <Flag className="h-3.5 w-3.5" />}
+                          {status === 'none'
+                            ? t.statusNone
+                            : status === 'warning'
+                              ? t.statusWarning
+                              : t.statusFlag}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <button
+                type="button"
+                disabled={!allCriteriaMet}
+                onClick={() => setMonetizeFlowOpen(true)}
+                className={`w-full min-h-[50px] px-5 rounded-full font-semibold text-sm inline-flex items-center justify-center gap-2 ${
+                  allCriteriaMet
+                    ? 'install-btn cursor-pointer'
+                    : 'bg-slate-200 border border-slate-300 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {t.monetizationApplyNow}
+              </button>
+            </>
           )}
         </div>
       )}

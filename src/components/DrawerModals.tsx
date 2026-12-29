@@ -1,23 +1,27 @@
 import { Bookmark, Clock, Info, Play, ShieldCheck, Trash2, X } from 'lucide-react';
-import { StoreApp } from '../types/store';
+import { Channel, StoreApp } from '../types/store';
 import { AppLogo } from './AppLogo';
 
 interface QuickLibraryModalProps {
   mode: 'saved' | 'recent' | null;
   apps: StoreApp[];
+  channels?: Channel[];
   onClose: () => void;
   onAutoPlay: (app: StoreApp) => void;
   onToggleSave?: (appId: string) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenLccPopup?: (channel: Channel) => void;
 }
 
 export function QuickLibraryModal({
   mode,
   apps,
+  channels = [],
   onClose,
   onAutoPlay,
   onToggleSave,
   onOpenChannel,
+  onOpenLccPopup,
 }: QuickLibraryModalProps) {
   if (!mode) return null;
 
@@ -92,8 +96,13 @@ export function QuickLibraryModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
-                      onOpenChannel(app.channelId);
+                      const targetCh = channels.find((c) => c.id === app.channelId);
+                      if (targetCh && onOpenLccPopup) {
+                        onOpenLccPopup(targetCh);
+                      } else {
+                        onClose();
+                        onOpenChannel(app.channelId);
+                      }
                     }}
                     className="font-sans text-xs font-medium text-[#0266b8] hover:underline truncate max-w-full cursor-pointer"
                   >

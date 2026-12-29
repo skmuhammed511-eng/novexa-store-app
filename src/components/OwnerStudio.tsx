@@ -16,9 +16,12 @@ import {
   Pin,
   PlusCircle,
   RotateCcw,
+  Search,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
+  UserMinus,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -74,11 +77,14 @@ interface OwnerStudioProps {
     options?: { initialStatus?: 'pending' | 'approved' }
   ) => Promise<void>;
   onOpenOfficialStudio: (channelId: string) => void;
+  onOpenChannel?: (channelId: string) => void;
+  onOpenLccPopup?: (channel: Channel) => void;
   onApproveApp: (app: StoreApp) => Promise<void>;
   onRejectApp: (app: StoreApp) => Promise<void>;
   onDeleteApp: (appId: string) => Promise<void>;
   onPinFeaturedApp: (app: StoreApp) => Promise<void>;
   onUpdateGuideline: (channel: Channel, key: GuidelineKey, value: GuidelineState) => Promise<void>;
+  onRemoveChannelJoiner?: (channel: Channel, joinerUid: string) => Promise<void>;
   onDemonetizeChannel: (channelId: string) => Promise<void>;
   onRestoreChannel: (channelId: string, appealId?: string) => Promise<void>;
   onDeleteChannelPermanently: (channelId: string, appealId?: string) => Promise<void>;
@@ -89,8 +95,9 @@ interface OwnerStudioProps {
 
 const MAX_OFFICIAL_CHANNELS = 2;
 
-type OwnerTab = 'apps' | 'official' | 'channels' | 'badges' | 'inbox';
+type OwnerTab = 'apps' | 'official' | 'channels' | 'badges' | 'inbox' | 'manage';
 type InboxSubTab = 'appeals' | 'reports' | 'tickets';
+type ManageFilter = 'all' | 'monetized' | 'flagged' | 'suspended' | 'official';
 
 export function OwnerStudio({
   t,
@@ -105,11 +112,14 @@ export function OwnerStudio({
   onCreateOfficialChannel,
   onPublishApp,
   onOpenOfficialStudio,
+  onOpenChannel,
+  onOpenLccPopup,
   onApproveApp,
   onRejectApp,
   onDeleteApp,
   onPinFeaturedApp,
   onUpdateGuideline,
+  onRemoveChannelJoiner,
   onDemonetizeChannel,
   onRestoreChannel,
   onDeleteChannelPermanently,
@@ -129,6 +139,10 @@ export function OwnerStudio({
   const [demonetizeTarget, setDemonetizeTarget] = useState<Channel | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Channel | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [manageQuery, setManageQuery] = useState('');
+  const [manageFilter, setManageFilter] = useState<ManageFilter>('all');
+  const [expandedFlagsId, setExpandedFlagsId] = useState<string | null>(null);
+  const [expandedJoinersId, setExpandedJoinersId] = useState<string | null>(null);
 
   // Official channel form
   const [offName, setOffName] = useState('');
@@ -904,104 +918,6 @@ export function OwnerStudio({
               );
             })
           )}
-
-          {/* Conditional Demonetize Confirmation Modal */}
-          {demonetizeTarget && (
-            <div
-              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Confirm Demonetization"
-              onClick={() => setDemonetizeTarget(null)}
-            >
-              <div
-                className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-base text-[#0f172a]">Demonetize this channel?</h3>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    Demonetize this channel? This will remove the monetization badge, Join button,
-                    and Joiners tab for <strong>{demonetizeTarget.name}</strong>.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setDemonetizeTarget(null)}
-                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={confirmBusy}
-                    onClick={async () => {
-                      setConfirmBusy(true);
-                      try {
-                        await onDemonetizeChannel(demonetizeTarget.id);
-                        setDemonetizeTarget(null);
-                      } finally {
-                        setConfirmBusy(false);
-                      }
-                    }}
-                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
-                  >
-                    {confirmBusy ? 'Removing...' : 'Demonetize'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Delete Channel Confirmation Modal */}
-          {deleteTarget && (
-            <div
-              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Confirm Permanent Channel Deletion"
-              onClick={() => setDeleteTarget(null)}
-            >
-              <div
-                className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-base text-[#0f172a]">Delete channel permanently?</h3>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    This permanently deletes <strong>{deleteTarget.name}</strong> (
-                    {deleteTarget.handle}) and its published apps. This action cannot be undone.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(null)}
-                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={confirmBusy}
-                    onClick={async () => {
-                      setConfirmBusy(true);
-                      try {
-                        await onDeleteChannelPermanently(deleteTarget.id);
-                        setDeleteTarget(null);
-                      } finally {
-                        setConfirmBusy(false);
-                      }
-                    }}
-                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
-                  >
-                    {confirmBusy ? 'Deleting...' : 'Delete'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -1296,12 +1212,501 @@ export function OwnerStudio({
           )}
         </div>
       )}
-      {/* Dedicated 5-Tab Owner Studio Bottom Navigation Bar (Replaces Store/Apps/Games/Tips/Profile) */}
+      {/* 5. Management Console — Platform Overview, Quick Spam Flag, Flags & Joiners Management */}
+      {tab === 'manage' &&
+        (() => {
+          const totalJoinersAll = channels.reduce(
+            (sum, c) => sum + (Array.isArray(c.joiners) ? c.joiners.length : c.joinedBy?.length || 0),
+            0
+          );
+          const totalSupportersAll = channels.reduce((sum, c) => sum + (c.supporters || 0), 0);
+          const monetizedCount = channels.filter((c) => Boolean(c.monetized)).length;
+          const flaggedOrSuspendedCount = channels.filter(
+            (c) =>
+              Boolean(c.suspended) ||
+              GUIDELINE_LABELS.some((item) => (c.guidelines[item.key] || 'none') !== 'none')
+          ).length;
+
+          const q = manageQuery.trim().toLowerCase();
+          const filteredChannels = channels.filter((ch) => {
+            const hasViolation = GUIDELINE_LABELS.some(
+              (item) => (ch.guidelines[item.key] || 'none') !== 'none'
+            );
+            if (manageFilter === 'monetized' && !ch.monetized) return false;
+            if (manageFilter === 'flagged' && !hasViolation) return false;
+            if (manageFilter === 'suspended' && !ch.suspended) return false;
+            if (manageFilter === 'official' && !ch.isOfficial) return false;
+            if (!q) return true;
+            return (
+              ch.name.toLowerCase().includes(q) ||
+              ch.handle.toLowerCase().includes(q) ||
+              (ch.ownerEmail || '').toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <div className="space-y-4">
+              {/* Compact Platform KPI Grid */}
+              <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="surface-card rounded-2xl p-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Total Channels</p>
+                  <p className="font-sans text-xl font-bold text-[#0f172a] tabular-nums mt-0.5">
+                    {channels.length}
+                  </p>
+                </div>
+                <div className="surface-card rounded-2xl p-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Monetized</p>
+                  <p className="font-sans text-xl font-bold text-emerald-700 tabular-nums mt-0.5">
+                    {monetizedCount}
+                  </p>
+                </div>
+                <div className="surface-card rounded-2xl p-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Flagged / Susp.</p>
+                  <p className="font-sans text-xl font-bold text-rose-600 tabular-nums mt-0.5">
+                    {flaggedOrSuspendedCount}
+                  </p>
+                </div>
+                <div className="surface-card rounded-2xl p-3.5">
+                  <p className="text-[11px] font-medium text-slate-500">Total Joiners</p>
+                  <p className="font-sans text-xl font-bold text-[#0266b8] tabular-nums mt-0.5">
+                    {totalJoinersAll.toLocaleString()}
+                  </p>
+                </div>
+              </section>
+
+              {/* Search & Filter Controls */}
+              <section className="surface-card rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-bold text-sm text-[#0f172a] flex items-center gap-1.5">
+                    <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
+                    Platform Management
+                  </h2>
+                  <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                    {totalSupportersAll.toLocaleString()} supports · {apps.length} apps
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={manageQuery}
+                    onChange={(e) => setManageQuery(e.target.value)}
+                    placeholder="Search channel name, @handle, or email..."
+                    className="w-full h-[44px] pl-10 pr-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `All (${channels.length})` },
+                      { id: 'monetized', label: `Monetized (${monetizedCount})` },
+                      { id: 'flagged', label: `Flagged (${flaggedOrSuspendedCount})` },
+                      {
+                        id: 'suspended',
+                        label: `Suspended (${channels.filter((c) => c.suspended).length})`,
+                      },
+                      {
+                        id: 'official',
+                        label: `Official (${channels.filter((c) => c.isOfficial).length})`,
+                      },
+                    ] as { id: ManageFilter; label: string }[]
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setManageFilter(f.id)}
+                      className={`h-[34px] px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-all active:scale-95 ${
+                        manageFilter === f.id
+                          ? 'install-btn border-indigo-700/60'
+                          : 'secondary-btn'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* Channel Management Cards */}
+              {filteredChannels.length === 0 ? (
+                <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+                  No channels match this filter.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredChannels.map((ch) => {
+                    const badge = getHighestBadge(ch.supporters);
+                    const isMonetized = Boolean(ch.monetized);
+                    const violationCount = GUIDELINE_LABELS.filter(
+                      (item) => (ch.guidelines[item.key] || 'none') !== 'none'
+                    ).length;
+                    const allFiveViolated = areAllGuidelinesViolated(ch.guidelines);
+                    const canShowDemonetize = !ch.isOfficial && isMonetized && allFiveViolated;
+                    const isSpamFlagged = ch.guidelines.spamFakeEngagement === 'flag';
+                    const chAppsCount = apps.filter((a) => a.channelId === ch.id).length;
+                    const joinersList = Array.isArray(ch.joiners) ? ch.joiners : [];
+                    const flagsOpen = expandedFlagsId === ch.id;
+                    const joinersOpen = expandedJoinersId === ch.id;
+
+                    return (
+                      <section key={ch.id} className="surface-card rounded-2xl p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <AppLogo
+                              name={ch.name}
+                              logoUrl={ch.logoUrl}
+                              logoGradient={ch.logoGradient}
+                              size="sm"
+                              shape="circle"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <h3 className="font-bold text-sm text-[#0f172a] truncate">
+                                  {ch.name}
+                                </h3>
+                                <ChannelBadges
+                                  badge={badge}
+                                  monetized={isMonetized}
+                                  officialDtc={isOfficialCompanyDtcChannel(ch)}
+                                  size={18}
+                                  className="shrink-0"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onOpenLccPopup?.(ch)}
+                                className="font-sans text-xs font-semibold text-[#0266b8] hover:underline truncate block cursor-pointer"
+                              >
+                                LCC: {ch.handle}
+                              </button>
+                              <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
+                                {chAppsCount} apps · {ch.supporters.toLocaleString()} supports ·{' '}
+                                {joinersList.length} joiners
+                                {!ch.isOfficial && ` · ${violationCount}/5 flags`}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-1 rounded-md border shrink-0 ${
+                              ch.isOfficial
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : ch.suspended
+                                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                  : violationCount > 0
+                                    ? 'bg-amber-50 border-amber-200 text-amber-700'
+                                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {ch.isOfficial
+                              ? 'Official'
+                              : ch.suspended
+                                ? 'Suspended'
+                                : violationCount > 0
+                                  ? `${violationCount}/5 Flag`
+                                  : 'Clean'}
+                          </span>
+                        </div>
+
+                        {/* Quick Action Row */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                          {onOpenChannel && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenChannel(ch.id)}
+                              className="secondary-btn h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ExternalLink className="h-3 w-3" /> View
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedJoinersId(joinersOpen ? null : ch.id)
+                            }
+                            className={`h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                              joinersOpen ? 'autoplay-btn' : 'secondary-btn'
+                            }`}
+                          >
+                            <Users className="h-3 w-3" /> Joiners ({joinersList.length})
+                          </button>
+
+                          {ch.isOfficial ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenOfficialStudio(ch.id)}
+                              className="autoplay-btn h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <LayoutDashboard className="h-3 w-3" /> Open Studio
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void onUpdateGuideline(
+                                    ch,
+                                    'spamFakeEngagement',
+                                    isSpamFlagged ? 'none' : 'flag'
+                                  )
+                                }
+                                className={`h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                  isSpamFlagged
+                                    ? 'bg-amber-600 text-white border border-amber-700'
+                                    : 'secondary-btn text-rose-700 hover:bg-rose-50'
+                                }`}
+                              >
+                                <Flag className="h-3 w-3" />
+                                {isSpamFlagged ? 'Clear Spam' : 'Spam Flag'}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedFlagsId(flagsOpen ? null : ch.id)
+                                }
+                                className={`h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                  flagsOpen ? 'install-btn' : 'secondary-btn'
+                                }`}
+                              >
+                                <SlidersHorizontal className="h-3 w-3" /> Flags ({violationCount}/5)
+                              </button>
+
+                              {ch.suspended && (
+                                <button
+                                  type="button"
+                                  onClick={() => void onRestoreChannel(ch.id)}
+                                  className="emerald-btn h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3 w-3" /> Restore
+                                </button>
+                              )}
+
+                              {canShowDemonetize && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDemonetizeTarget(ch)}
+                                  className="bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-700/60 text-white h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <AlertOctagon className="h-3 w-3" /> Demonetize
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(ch)}
+                                className="danger-btn h-[36px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" /> Delete
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Expanded 5-Guideline Flag Controls */}
+                        {flagsOpen && !ch.isOfficial && (
+                          <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                            {GUIDELINE_LABELS.map((item) => {
+                              const current = ch.guidelines[item.key] || 'none';
+                              return (
+                                <div
+                                  key={item.key}
+                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                                >
+                                  <span className="text-xs font-medium text-[#0f172a]">
+                                    {item.label}
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    {(['none', 'warning', 'flag'] as GuidelineState[]).map((st) => (
+                                      <button
+                                        key={st}
+                                        type="button"
+                                        onClick={() => void onUpdateGuideline(ch, item.key, st)}
+                                        className={`h-[32px] px-2.5 rounded-full text-[10px] font-bold capitalize cursor-pointer ${
+                                          current === st
+                                            ? st === 'none'
+                                              ? 'emerald-btn'
+                                              : st === 'warning'
+                                                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white'
+                                                : 'danger-btn'
+                                            : 'secondary-btn'
+                                        }`}
+                                      >
+                                        {st}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Expanded Joiners Manager */}
+                        {joinersOpen && (
+                          <div className="space-y-2 pt-2 border-t border-slate-100">
+                            <p className="text-xs font-bold text-slate-700">
+                              Channel Joiners ({joinersList.length})
+                            </p>
+                            {joinersList.length === 0 ? (
+                              <p className="text-xs text-slate-500 py-2">No joiners yet.</p>
+                            ) : (
+                              <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                                {joinersList.map((joiner) => (
+                                  <div
+                                    key={joiner.uid}
+                                    className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <AppLogo
+                                        name={joiner.displayName}
+                                        logoUrl={joiner.avatarUrl}
+                                        logoGradient={joiner.avatarGradient || 'from-sky-600 to-indigo-700'}
+                                        size="sm"
+                                        shape="circle"
+                                      />
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-[#0f172a] truncate">
+                                          {joiner.displayName}
+                                        </p>
+                                        <p className="text-[10px] text-slate-500 truncate">
+                                          {joiner.channelHandle ? `${joiner.channelHandle} · ` : ''}
+                                          {new Date(joiner.joinedAt).toLocaleDateString()}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {onRemoveChannelJoiner && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void onRemoveChannelJoiner(ch, joiner.uid)}
+                                        aria-label={`Remove ${joiner.displayName}`}
+                                        className="h-8 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                      >
+                                        <UserMinus className="h-3 w-3" /> Remove
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* Conditional Demonetize Confirmation Modal (Shared across Channels & Manage tabs) */}
+      {demonetizeTarget && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Demonetization"
+          onClick={() => setDemonetizeTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-base text-[#0f172a]">Demonetize this channel?</h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Demonetize this channel? This will remove the monetization badge, Join button, and
+                Joiners tab for <strong>{demonetizeTarget.name}</strong>.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDemonetizeTarget(null)}
+                className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await onDemonetizeChannel(demonetizeTarget.id);
+                    setDemonetizeTarget(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {confirmBusy ? 'Removing...' : 'Demonetize'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Channel Confirmation Modal (Shared across Channels & Manage tabs) */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Permanent Channel Deletion"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-base text-[#0f172a]">Delete channel permanently?</h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                This permanently deletes <strong>{deleteTarget.name}</strong> ({deleteTarget.handle}
+                ) and its published apps. This action cannot be undone.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await onDeleteChannelPermanently(deleteTarget.id);
+                    setDeleteTarget(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {confirmBusy ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated 6-Tab Owner Studio Bottom Navigation Bar (Includes Management Tab) */}
       <nav
         aria-label="Owner Studio navigation"
         className="fixed bottom-0 inset-x-0 z-40 pb-safe bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(15,23,42,0.06)]"
       >
-        <div className="mx-auto max-w-6xl grid grid-cols-5">
+        <div className="mx-auto max-w-6xl grid grid-cols-6">
           {(
             [
               { id: 'apps', label: 'Apps', Icon: LayoutGrid, count: pendingAppsCount },
@@ -1309,6 +1714,7 @@ export function OwnerStudio({
               { id: 'channels', label: 'Channels', Icon: Users, count: 0 },
               { id: 'badges', label: 'Badges', Icon: Award, count: 0 },
               { id: 'inbox', label: 'Inbox', Icon: Inbox, count: totalInboxCount },
+              { id: 'manage', label: 'Manage', Icon: SlidersHorizontal, count: 0 },
             ] as { id: OwnerTab; label: string; Icon: typeof LayoutGrid; count: number }[]
           ).map(({ id, label, Icon, count }) => {
             const active = tab === id;
@@ -1320,25 +1726,27 @@ export function OwnerStudio({
                   setTab(id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative min-h-[62px] px-1 flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
+                className={`relative min-h-[62px] px-0.5 flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
                   active ? 'text-indigo-600 font-bold' : 'text-slate-600 font-semibold hover:text-[#0f172a]'
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 h-[3px] w-8 rounded-b-full bg-indigo-600"
+                    className="absolute top-0 h-[3px] w-7 rounded-b-full bg-indigo-600"
                   />
                 )}
                 <span className="relative inline-flex items-center justify-center">
-                  <Icon className="h-5 w-5 shrink-0" />
+                  <Icon className="h-[19px] w-[19px] shrink-0" />
                   {count > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold leading-none flex items-center justify-center tabular-nums">
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold leading-none flex items-center justify-center tabular-nums">
                       {count > 99 ? '99+' : count}
                     </span>
                   )}
                 </span>
-                <span className="text-[11px] leading-tight text-center">{label}</span>
+                <span className="text-[10px] sm:text-[11px] leading-tight text-center truncate max-w-full">
+                  {label}
+                </span>
               </button>
             );
           })}

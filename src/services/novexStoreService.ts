@@ -26,7 +26,6 @@ import {
 import {
   AccountGuidelines,
   AppReport,
-  areAllGuidelinesClean,
   areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
@@ -669,6 +668,16 @@ export const novexStoreService = {
       joinedBy: updatedJoinedBy,
     });
     return nextJoined;
+  },
+
+  async removeChannelJoiner(channel: Channel, joinerUid: string): Promise<void> {
+    const existingJoiners = Array.isArray(channel.joiners) ? channel.joiners : [];
+    const updatedJoiners = existingJoiners.filter((j) => j.uid !== joinerUid);
+    const updatedJoinedBy = (channel.joinedBy || []).filter((id) => id !== joinerUid);
+    await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
+      joiners: updatedJoiners,
+      joinedBy: updatedJoinedBy,
+    });
   },
 
   async toggleChannelSupport(channel: Channel, userId: string): Promise<boolean> {

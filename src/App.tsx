@@ -29,6 +29,7 @@ import { CreatorHubIntro } from './components/CreatorHubIntro';
 import { CreatorStudio } from './components/CreatorStudio';
 import { QuickLibraryModal, TrustInfoModal } from './components/DrawerModals';
 import { LanguageSelectorSheet } from './components/LanguageSelectorSheet';
+import { LccHandlePopup, LccPopupTarget } from './components/LccHandlePopup';
 import { LogoZoomModal, LogoZoomTarget } from './components/LogoZoomModal';
 import { NotificationsModal, ReportAppModal, SearchOverlay, SupportModal } from './components/Overlays';
 import { OfflineScreen } from './components/OfflineScreen';
@@ -140,6 +141,7 @@ export default function App() {
   const [playingApp, setPlayingApp] = useState<StoreApp | null>(null);
   const [reportingApp, setReportingApp] = useState<StoreApp | null>(null);
   const [zoomTarget, setZoomTarget] = useState<LogoZoomTarget | null>(null);
+  const [lccPopupTarget, setLccPopupTarget] = useState<LccPopupTarget | null>(null);
   const [libraryModal, setLibraryModal] = useState<'saved' | 'recent' | null>(null);
   const [trustModal, setTrustModal] = useState<'safety' | 'privacy' | null>(null);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
@@ -683,6 +685,22 @@ export default function App() {
     }
   };
 
+  const handleRemoveChannelJoiner = async (channel: Channel, joinerUid: string) => {
+    try {
+      await novexStoreService.removeChannelJoiner(channel, joinerUid);
+      showToast('Joiner removed.');
+    } catch {
+      showToast('Could not remove joiner.');
+    }
+  };
+
+  const openLccPopup = useCallback(
+    (channel: Channel, options?: { hideViewChannel?: boolean }) => {
+      setLccPopupTarget({ channel, hideViewChannel: options?.hideViewChannel });
+    },
+    []
+  );
+
   const handleApproveApp = async (app: StoreApp) => {
     try {
       await novexStoreService.updateAppStatus(app, 'approved');
@@ -898,6 +916,7 @@ export default function App() {
             onShare={(a) => void handleShareApp(a)}
             onReport={handleOpenReport}
             onOpenChannel={openChannelPage}
+            onOpenLccPopup={openLccPopup}
             onZoomLogo={setZoomTarget}
           />
         ))}
@@ -1114,6 +1133,7 @@ export default function App() {
             onToggleSupport={(ch) => void handleToggleSupport(ch)}
             onToggleJoin={(ch) => void handleToggleJoin(ch)}
             onOpenChannel={openChannelPage}
+            onOpenLccPopup={openLccPopup}
             onOpenStudio={(tab = 'dashboard') => {
               if (ownerUnlocked && activeChannel.isOfficial) {
                 setOwnerSelectedChannelId(activeChannel.id);
@@ -1177,6 +1197,7 @@ export default function App() {
               }
             }}
             onOpenPublicChannel={openChannelPage}
+            onOpenLccPopup={openLccPopup}
             onPublishApp={handlePublishApp}
             onTogglePublicCounts={handleTogglePublicCounts}
             onUpdateChannelLogo={handleUpdateChannelLogo}
@@ -1206,11 +1227,14 @@ export default function App() {
               setScreen({ type: 'creator-studio' });
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onOpenChannel={openChannelPage}
+            onOpenLccPopup={openLccPopup}
             onApproveApp={handleApproveApp}
             onRejectApp={handleRejectApp}
             onDeleteApp={handleDeleteApp}
             onPinFeaturedApp={handlePinFeaturedApp}
             onUpdateGuideline={handleUpdateGuideline}
+            onRemoveChannelJoiner={handleRemoveChannelJoiner}
             onDemonetizeChannel={handleDemonetizeChannel}
             onRestoreChannel={handleRestoreChannel}
             onDeleteChannelPermanently={handleDeleteChannelPermanently}
@@ -1275,9 +1299,17 @@ export default function App() {
                             <p className="font-bold text-xs text-[#0f172a] leading-snug">
                               {app.name}
                             </p>
-                            <p className="font-sans text-[11px] text-[#0266b8] font-medium">
-                              {app.channelHandle}
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const ch = channels.find((c) => c.id === app.channelId);
+                                if (ch) openLccPopup(ch);
+                                else openChannelPage(app.channelId);
+                              }}
+                              className="font-sans text-[11px] text-[#0266b8] font-medium hover:underline truncate block text-left max-w-full cursor-pointer"
+                            >
+                              LCC: {app.channelHandle}
+                            </button>
                           </div>
                           <button
                             type="button"
@@ -1448,6 +1480,7 @@ export default function App() {
                 onShare={(a) => void handleShareApp(a)}
                 onReport={handleOpenReport}
                 onOpenChannel={openChannelPage}
+                onOpenLccPopup={openLccPopup}
                 onZoomLogo={setZoomTarget}
               />
             )}
@@ -1537,10 +1570,12 @@ export default function App() {
       <QuickLibraryModal
         mode={libraryModal}
         apps={libraryModal === 'saved' ? savedApps : recentlyPlayedApps}
+        channels={channels}
         onClose={() => setLibraryModal(null)}
         onAutoPlay={handleAutoPlay}
         onToggleSave={handleToggleSave}
         onOpenChannel={openChannelPage}
+        onOpenLccPopup={openLccPopup}
       />
 
       {/* Trust & Info Modal (Safety & Guidelines / Privacy & Terms) */}
@@ -1554,6 +1589,7 @@ export default function App() {
         channels={channels}
         onAutoPlay={handleAutoPlay}
         onOpenChannel={openChannelPage}
+        onOpenLccPopup={openLccPopup}
         placeholder={t.searchPlaceholder}
       />
 
@@ -1608,6 +1644,14 @@ export default function App() {
 
       {/* Universal Click-to-Zoom Logo Modal */}
       <LogoZoomModal target={zoomTarget} onClose={() => setZoomTarget(null)} />
+
+      {/* Compact Floating LCC Handle Quick-Popup (stays on current screen) */}
+      <LccHandlePopup
+        target={lccPopupTarget}
+        onClose={() => setLccPopupTarget(null)}
+        onViewChannel={openChannelPage}
+        onCopyText={(txt, msg) => void copyToClipboard(txt, msg)}
+      />
 
       {/* Crisp Inline Toast */}
       {toast && (

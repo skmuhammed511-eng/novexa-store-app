@@ -20,6 +20,7 @@ interface AppCardProps {
   onShare: (app: StoreApp) => void;
   onReport: (app: StoreApp) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenLccPopup?: (channel: Channel) => void;
   onZoomLogo: (target: LogoZoomTarget) => void;
 }
 
@@ -40,6 +41,7 @@ export function AppCard({
   onShare,
   onReport,
   onOpenChannel,
+  onOpenLccPopup,
   onZoomLogo,
 }: AppCardProps) {
   const badge = channel ? getHighestBadge(channel.supporters) : null;
@@ -77,10 +79,16 @@ export function AppCard({
               {app.name}
             </h3>
 
-            {/* Clickable LCC studio license tag pointing to Creator's Public Channel Page */}
+            {/* Clickable LCC studio license tag — opens quick popup with copy & View Channel */}
             <button
               type="button"
-              onClick={() => onOpenChannel(app.channelId)}
+              onClick={() => {
+                if (channel && onOpenLccPopup) {
+                  onOpenLccPopup(channel);
+                } else {
+                  onOpenChannel(app.channelId);
+                }
+              }}
               className="mt-0.5 inline-flex items-center gap-[0.35em] text-xs font-semibold text-[#0284c7] hover:underline cursor-pointer max-w-full"
             >
               <span className="truncate font-sans">LCC: {app.channelHandle}</span>

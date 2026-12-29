@@ -133,6 +133,7 @@ export interface Channel {
   totalUsageSeconds: number;
   guidelines: AccountGuidelines;
   monetized: boolean;
+  estimatedEarnings?: number;
   suspended?: boolean;
   isOfficial?: boolean; // Hides public support count while still allowing support
   showPublicCounts?: boolean; // Default false: hides views/plays counts on public cards
