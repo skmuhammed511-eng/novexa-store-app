@@ -35,6 +35,5 @@ export const OWNER_EMAIL = 'novexatbc@novexa.mail';
 export const SUPPORT_GMAIL = 'novexatbc@gmail.com';
 export const APPEALS_EMAIL = 'hello@novexamarket.team';
 
-// Set this to your live Vercel URL (e.g. 'https://novexa-store.vercel.app') once deployed.
-// While empty, share links automatically use the current browser origin.
-export const APP_PUBLIC_BASE_URL = '';
+// Canonical live Vercel URL used for all app and channel share links.
+export const APP_PUBLIC_BASE_URL = 'https://novexa-store-app.vercel.app';
