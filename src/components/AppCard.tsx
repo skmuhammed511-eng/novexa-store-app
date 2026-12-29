@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react';
 import {
-  Bookmark,
   Globe,
   Lock,
   Play,
   Share2,
-  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -36,6 +34,44 @@ interface AppCardProps {
 }
 
 const LONG_PRESS_MS = 450;
+
+/**
+ * Crisp bookmark ribbon SVG with a razor-sharp 5-point star centered squarely inside the body.
+ * High-contrast in both unsaved (outline) and saved (solid white ribbon + emerald star) states.
+ */
+export function SaveStarIcon({
+  saved,
+  className = 'h-[19px] w-[19px]',
+  starColor,
+}: {
+  saved: boolean;
+  className?: string;
+  starColor?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M6 4.75A2.25 2.25 0 0 1 8.25 2.5h7.5A2.25 2.25 0 0 1 18 4.75v16.19a.75.75 0 0 1-1.2.6L12 17.95l-4.8 3.59a.75.75 0 0 1-1.2-.6V4.75Z"
+        fill={saved ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth={saved ? 1.2 : 1.9}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 6.2l1.22 2.48 2.74.4-1.98 1.93.47 2.73L12 12.45l-2.45 1.29.47-2.73-1.98-1.93 2.74-.4L12 6.2Z"
+        fill={saved ? starColor || '#047857' : 'none'}
+        stroke={saved ? starColor || '#047857' : 'currentColor'}
+        strokeWidth={saved ? 0.5 : 1.4}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function AppCard({
   app,
@@ -215,14 +251,13 @@ export function AppCard({
               type="button"
               onClick={() => onToggleSave(app.id)}
               aria-label={isSaved ? 'Remove from Saved' : 'Save & Star App'}
-              className={`relative h-[42px] w-[42px] shrink-0 rounded-full inline-flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
+              className={`h-[42px] w-[42px] shrink-0 rounded-full inline-flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
                 isSaved
-                  ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-600/70 text-white shadow-[0_4px_12px_-2px_rgba(245,158,11,0.45)]'
-                  : 'secondary-btn'
+                  ? 'bg-gradient-to-br from-emerald-500 to-emerald-700 border-emerald-800/50 text-white shadow-[0_4px_12px_-2px_rgba(5,150,105,0.45)]'
+                  : 'secondary-btn text-slate-700 hover:text-emerald-700'
               }`}
             >
-              <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current opacity-35' : ''}`} />
-              <Star className={`h-2.5 w-2.5 absolute ${isSaved ? 'fill-current' : ''}`} />
+              <SaveStarIcon saved={isSaved} className="h-[20px] w-[20px]" />
             </button>
           </div>
 

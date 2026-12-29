@@ -1,6 +1,5 @@
 import { ChangeEvent, useState } from 'react';
 import {
-  Bookmark,
   Camera,
   ChevronRight,
   LayoutDashboard,
@@ -8,12 +7,11 @@ import {
   LogOut,
   MessageSquarePlus,
   ShieldCheck,
-  Star,
   Store,
 } from 'lucide-react';
 import { Translations } from '../i18n/translations';
 import { Channel, NovexaAccount, StoreApp } from '../types/store';
-import { AppCard } from './AppCard';
+import { AppCard, SaveStarIcon } from './AppCard';
 import { ImageCropperModal } from './ImageCropperModal';
 import { LogoZoomTarget } from './LogoZoomModal';
 
@@ -251,9 +249,8 @@ export function ProfileView({
       {/* Saved & Starred Apps */}
       <section className="space-y-3">
         <div className="flex items-center gap-2 px-1">
-          <span className="relative inline-flex items-center justify-center text-amber-600">
-            <Bookmark className="h-5 w-5 fill-current opacity-25" />
-            <Star className="h-2.5 w-2.5 absolute fill-current" />
+          <span className="inline-flex items-center justify-center text-emerald-600">
+            <SaveStarIcon saved={true} className="h-5 w-5" starColor="#ffffff" />
           </span>
           <h2 className="text-lg font-bold text-[#0f172a]">{t.savedApps}</h2>
           <span className="text-xs font-sans font-semibold text-slate-500 tabular-nums">

@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Bell,
   BookOpen,
-  Bookmark,
   Compass,
   Download,
   ExternalLink,
@@ -21,7 +20,7 @@ import {
   Store,
   User,
 } from 'lucide-react';
-import { AppCard } from './components/AppCard';
+import { AppCard, SaveStarIcon } from './components/AppCard';
 import { AppLogo, NovexBrandLogo } from './components/AppLogo';
 import { AuthModal } from './components/AuthModal';
 import { AutoPlayModal } from './components/AutoPlayModal';
@@ -1176,17 +1175,19 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-5 pt-4 pb-28 space-y-5 overflow-x-hidden">
+      <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-5 pt-2.5 pb-28 space-y-5 overflow-x-hidden">
         {screen.type === 'app-detail' && deepLinkApp ? (
-          <div className="max-w-2xl mx-auto space-y-5">
-            <button
-              type="button"
-              onClick={handleBackToStore}
-              aria-label={t.backToStore}
-              className="p-2 text-[#0f172a] hover:bg-slate-100 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
-            >
-              <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
-            </button>
+          <div className="max-w-2xl mx-auto space-y-2">
+            <div className="flex items-center -ml-1">
+              <button
+                type="button"
+                onClick={handleBackToStore}
+                aria-label={t.backToStore}
+                className="h-9 w-9 text-[#0f172a] hover:bg-slate-100 rounded-full active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
+              >
+                <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
+              </button>
+            </div>
 
             {(() => {
               const ch = channels.find((c) => c.id === deepLinkApp.channelId);
@@ -1229,14 +1230,14 @@ export default function App() {
               }
 
               return (
-                <article className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
-                  <div className="flex items-start gap-4">
+                <article className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+                  <div className="flex items-center gap-3.5">
                     <AppLogo
                       name={deepLinkApp.name}
                       logoUrl={deepLinkApp.logoUrl}
                       logoGradient={deepLinkApp.logoGradient}
-                      size="xl"
-                      className="rounded-[22px]"
+                      size="lg"
+                      className="h-[74px] w-[74px] sm:h-[84px] sm:w-[84px] rounded-[20px]"
                       onClick={() =>
                         setZoomTarget({
                           name: deepLinkApp.name,
@@ -1247,13 +1248,13 @@ export default function App() {
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <h1 className="text-2xl font-bold text-[#0f172a] leading-tight">
+                      <h1 className="text-xl sm:text-2xl font-bold text-[#0f172a] leading-tight line-clamp-2">
                         {deepLinkApp.name}
                       </h1>
                       <button
                         type="button"
                         onClick={() => openChannelPage(deepLinkApp.channelId)}
-                        className="mt-1 inline-flex items-center gap-[0.35em] text-sm font-semibold text-[#0284c7] hover:underline cursor-pointer"
+                        className="mt-0.5 inline-flex items-center gap-[0.35em] text-sm font-semibold text-[#0284c7] hover:underline cursor-pointer"
                       >
                         <span className="font-sans">LCC: {deepLinkApp.channelHandle}</span>
                         <ChannelBadges
@@ -1262,7 +1263,7 @@ export default function App() {
                           officialDtc={isOfficialCompanyDtcChannel(ch)}
                         />
                       </button>
-                      <p className="text-xs text-slate-500 mt-1 capitalize">
+                      <p className="text-xs text-slate-500 mt-0.5 capitalize">
                         {deepLinkApp.category}
                         {(deepLinkApp.visibility || 'public') !== 'public'
                           ? ` · ${deepLinkApp.visibility}`
@@ -1271,11 +1272,15 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Google Play Store–Style 4-Column Stats Strip
-                      - Regular apps: Rating | Auto Plays | Trust | Free/Paid
-                      - Official apps: Rating | Trust (Verified) | Free/Paid | Size (Web) — NO Auto Plays! */}
+                  {/* Google Play Store–Style Stats Strip
+                      - Regular apps (4 cols): Rating | Auto Plays | Trust | Free/Paid
+                      - Official apps (3 cols): Rating | Trust (Verified) | Free/Paid — NO Auto Plays & NO Web/No Install! */}
                   <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
-                    <div className="grid grid-cols-4 min-w-[300px] items-center divide-x divide-slate-200 border-y border-slate-100 py-3">
+                    <div
+                      className={`grid ${
+                        ch?.isOfficial ? 'grid-cols-3' : 'grid-cols-4 min-w-[300px]'
+                      } items-center divide-x divide-slate-200 border-y border-slate-100 py-2.5`}
+                    >
                       {/* 1. Rating */}
                       <div className="flex flex-col items-center justify-center px-2 text-center">
                         <div className="inline-flex items-center gap-0.5 text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
@@ -1291,8 +1296,8 @@ export default function App() {
                         </span>
                       </div>
 
-                      {/* 2. Auto Plays (hidden for Official channels — shows Trust here instead) */}
-                      {!ch?.isOfficial ? (
+                      {/* 2. Auto Plays (regular apps only) */}
+                      {!ch?.isOfficial && (
                         <div className="flex flex-col items-center justify-center px-2 text-center">
                           <span className="text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
                             {formatCompactCount(deepLinkApp.autoPlays || 0)}
@@ -1301,76 +1306,38 @@ export default function App() {
                             Auto Plays
                           </span>
                         </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center px-2 text-center">
-                          <div
-                            className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
-                          >
+                      )}
+
+                      {/* 3. Trust / Safety */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <div
+                          className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
+                        >
+                          {trustWarn ? (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
                             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                            <span className="whitespace-nowrap">{trustLabel}</span>
-                          </div>
-                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                            {trustSub}
-                          </span>
+                          )}
+                          <span className="whitespace-nowrap">{trustLabel}</span>
                         </div>
-                      )}
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          {trustSub}
+                        </span>
+                      </div>
 
-                      {/* 3. Trust / Safety (regular) OR Free / Paid (Official) */}
-                      {!ch?.isOfficial ? (
-                        <div className="flex flex-col items-center justify-center px-2 text-center">
-                          <div
-                            className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
-                          >
-                            {trustWarn ? (
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            ) : (
-                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                            )}
-                            <span className="whitespace-nowrap">{trustLabel}</span>
-                          </div>
-                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                            {trustSub}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center px-2 text-center">
-                          <span
-                            className={`text-sm font-bold leading-tight ${
-                              deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
-                            }`}
-                          >
-                            {deepLinkApp.isPaid ? 'Paid' : 'Free'}
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                            Pricing
-                          </span>
-                        </div>
-                      )}
-
-                      {/* 4. Free / Paid (regular) OR Size / Instant Web (Official) */}
-                      {!ch?.isOfficial ? (
-                        <div className="flex flex-col items-center justify-center px-2 text-center">
-                          <span
-                            className={`text-sm font-bold leading-tight ${
-                              deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
-                            }`}
-                          >
-                            {deepLinkApp.isPaid ? 'Paid' : 'Free'}
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                            Pricing
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center px-2 text-center">
-                          <span className="text-sm font-bold text-[#0f172a] leading-tight">
-                            Web
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                            No Install
-                          </span>
-                        </div>
-                      )}
+                      {/* 4. Free / Paid */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <span
+                          className={`text-sm font-bold leading-tight ${
+                            deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {deepLinkApp.isPaid ? 'Paid' : 'Free'}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          Pricing
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -1378,7 +1345,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleAutoPlay(deepLinkApp)}
-                    className="autoplay-btn w-full min-h-[52px] px-6 rounded-full font-bold text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
+                    className="autoplay-btn w-full min-h-[48px] px-6 rounded-full font-bold text-[15px] shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     {t.autoPlay}
@@ -1389,24 +1356,21 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleToggleSave(deepLinkApp.id)}
-                      aria-label="Save App"
-                      className={`relative h-[44px] w-[44px] shrink-0 rounded-full flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
+                      aria-label={isSaved ? 'Remove from Saved' : 'Save & Star App'}
+                      className={`h-[42px] w-[42px] shrink-0 rounded-full flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
                         isSaved
-                          ? 'bg-gradient-to-br from-amber-400 to-orange-500 border-amber-600 text-white'
-                          : 'secondary-btn'
+                          ? 'bg-gradient-to-br from-emerald-500 to-emerald-700 border-emerald-800/50 text-white shadow-[0_4px_12px_-2px_rgba(5,150,105,0.45)]'
+                          : 'secondary-btn text-slate-700 hover:text-emerald-700'
                       }`}
                     >
-                      <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current opacity-35' : ''}`} />
-                      <Star
-                        className={`h-2.5 w-2.5 absolute ${isSaved ? 'fill-current' : ''}`}
-                      />
+                      <SaveStarIcon saved={isSaved} className="h-[20px] w-[20px]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => void handleShareApp(deepLinkApp)}
                       aria-label="Share App"
-                      className="h-[44px] w-[44px] shrink-0 rounded-full secondary-btn flex items-center justify-center cursor-pointer"
+                      className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn flex items-center justify-center cursor-pointer"
                     >
                       <Share2 className="h-4 w-4" />
                     </button>
@@ -1416,7 +1380,7 @@ export default function App() {
                         type="button"
                         onClick={() => handleOpenReport(deepLinkApp)}
                         aria-label={t.reportApp}
-                        className="h-[44px] w-[44px] shrink-0 rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
+                        className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
                       >
                         <Flag className="h-4 w-4" />
                       </button>
@@ -1426,7 +1390,7 @@ export default function App() {
                       href={deepLinkApp.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-[44px] flex-1 px-4 rounded-full secondary-btn text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      className="h-[42px] flex-1 px-4 rounded-full secondary-btn text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                       <ExternalLink className="h-4 w-4 shrink-0" />
                       Open Site
@@ -1434,11 +1398,11 @@ export default function App() {
                   </div>
 
                   {/* About this app / Description directly below Auto Play */}
-                  <div className="pt-3 border-t border-slate-100 space-y-1.5">
-                    <h2 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                  <div className="pt-2.5 border-t border-slate-100 space-y-1">
+                    <h2 className="font-bold text-sm text-[#0f172a]">
                       About this app
                     </h2>
-                    <p className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+                    <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                       {deepLinkApp.description}
                     </p>
                   </div>
