@@ -32,6 +32,7 @@ interface ProfileViewProps {
   onShare: (app: StoreApp) => void;
   onReport: (app: StoreApp) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenAppDetail?: (app: StoreApp) => void;
   onOpenLccPopup?: (channel: Channel) => void;
   onZoomLogo: (target: LogoZoomTarget) => void;
   isOwnerAuthenticated?: boolean;
@@ -57,6 +58,7 @@ export function ProfileView({
   onShare,
   onReport,
   onOpenChannel,
+  onOpenAppDetail,
   onOpenLccPopup,
   onZoomLogo,
   isOwnerAuthenticated = false,
@@ -278,6 +280,7 @@ export function ProfileView({
                 onShare={onShare}
                 onReport={onReport}
                 onOpenChannel={onOpenChannel}
+                onOpenAppDetail={onOpenAppDetail}
                 onOpenLccPopup={onOpenLccPopup}
                 onZoomLogo={onZoomLogo}
               />

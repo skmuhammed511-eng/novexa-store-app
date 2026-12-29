@@ -20,6 +20,7 @@ interface AppCardProps {
   onShare: (app: StoreApp) => void;
   onReport: (app: StoreApp) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenAppDetail?: (app: StoreApp) => void;
   onOpenLccPopup?: (channel: Channel) => void;
   onZoomLogo: (target: LogoZoomTarget) => void;
 }
@@ -41,6 +42,7 @@ export function AppCard({
   onShare,
   onReport,
   onOpenChannel,
+  onOpenAppDetail,
   onOpenLccPopup,
   onZoomLogo,
 }: AppCardProps) {
@@ -76,7 +78,17 @@ export function AppCard({
           />
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-base text-[#0f172a] leading-snug line-clamp-1">
-              {app.name}
+              {onOpenAppDetail ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenAppDetail(app)}
+                  className="text-left hover:text-[#0266b8] hover:underline cursor-pointer truncate max-w-full block"
+                >
+                  {app.name}
+                </button>
+              ) : (
+                app.name
+              )}
             </h3>
 
             {/* Clickable LCC studio license tag — opens quick popup with copy & View Channel */}

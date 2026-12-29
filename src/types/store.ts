@@ -90,6 +90,8 @@ export interface StoreApp {
   channelHandle: string;
   status: AppStatus;
   pinned?: boolean;
+  isPaid?: boolean;
+  ratings?: Record<string, number>;
   views: number;
   autoPlays: number;
   uniqueAutoPlayUsers: string[];
@@ -211,6 +213,7 @@ export interface NewAppInput {
   logoUrl: string;
   category: AppCategory;
   description: string;
+  isPaid?: boolean;
   channelId: string;
   channelName: string;
   channelHandle: string;

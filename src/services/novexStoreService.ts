@@ -497,6 +497,8 @@ export const novexStoreService = {
       channelHandle: input.channelHandle,
       status: initialStatus,
       pinned: false,
+      isPaid: Boolean(input.isPaid),
+      ratings: {},
       views: 0,
       autoPlays: 0,
       uniqueAutoPlayUsers: [],
@@ -514,6 +516,37 @@ export const novexStoreService = {
       });
     }
     return app;
+  },
+
+  async updateAppDetails(
+    appId: string,
+    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+  ): Promise<void> {
+    // URL / displayUrl are intentionally immutable after publishing and NEVER written here.
+    const updateData: Partial<StoreApp> = {
+      name: patch.name.trim(),
+      description: patch.description.trim(),
+      logoUrl: patch.logoUrl.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof patch.isPaid === 'boolean') {
+      updateData.isPaid = patch.isPaid;
+    }
+    await updateDoc(doc(db, COLLECTIONS.apps, appId), updateData);
+  },
+
+  async rateApp(app: StoreApp, userId: string, stars: number): Promise<Record<string, number>> {
+    const safeUserId = (userId || '').trim();
+    if (!safeUserId) throw new Error('User identifier required to rate.');
+    const clampedStars = Math.max(1, Math.min(5, Math.round(stars)));
+    const nextRatings: Record<string, number> = {
+      ...(app.ratings || {}),
+      [safeUserId]: clampedStars,
+    };
+    await updateDoc(doc(db, COLLECTIONS.apps, app.id), {
+      ratings: nextRatings,
+    });
+    return nextRatings;
   },
 
   async updateAppStatus(

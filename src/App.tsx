@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   BookOpen,
@@ -15,6 +16,7 @@ import {
   Play,
   Search,
   Share2,
+  ShieldCheck,
   Star,
   Store,
   User,
@@ -51,6 +53,7 @@ import {
 import {
   AppCategory,
   AppReport,
+  areAllGuidelinesClean,
   BottomTab,
   Channel,
   ChannelAppeal,
@@ -68,6 +71,12 @@ import {
   StoreSortMode,
   SupportTicket,
 } from './types/store';
+
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(n);
+}
 
 function getOrCreateVisitorId(): string {
   if (typeof window === 'undefined') return 'visitor';
@@ -630,6 +639,28 @@ export default function App() {
     await novexStoreService.submitApp(input, effectiveOptions);
   };
 
+  const handleUpdateAppDetails = async (
+    appId: string,
+    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+  ) => {
+    try {
+      await novexStoreService.updateAppDetails(appId, patch);
+      showToast('App updated!');
+    } catch {
+      showToast('Could not update app.');
+      throw new Error('Update app failed');
+    }
+  };
+
+  const handleRateApp = async (app: StoreApp, stars: number) => {
+    try {
+      await novexStoreService.rateApp(app, uniquePlayUserId, stars);
+      showToast(`Rated ${stars} star${stars === 1 ? '' : 's'}!`);
+    } catch {
+      showToast('Could not save rating.');
+    }
+  };
+
   const handleTogglePublicCounts = async (channelId: string, show: boolean) => {
     try {
       await novexStoreService.updateChannelShowPublicCounts(channelId, show);
@@ -886,6 +917,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openAppDetail = (app: StoreApp) => {
+    setScreen({ type: 'app-detail', appId: app.id });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const renderSkeletonGrid = () => (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {[1, 2, 3].map((n) => (
@@ -935,6 +971,7 @@ export default function App() {
             onShare={(a) => void handleShareApp(a)}
             onReport={handleOpenReport}
             onOpenChannel={openChannelPage}
+            onOpenAppDetail={openAppDetail}
             onOpenLccPopup={openLccPopup}
             onZoomLogo={setZoomTarget}
           />
@@ -1082,8 +1119,43 @@ export default function App() {
               const badge = ch ? getHighestBadge(ch.supporters) : null;
               const isMonetized = Boolean(ch?.monetized);
               const isSaved = savedAppIds.includes(deepLinkApp.id);
+
+              const ratingsMap = deepLinkApp.ratings || {};
+              const ratingValues = Object.values(ratingsMap).filter(
+                (v) => typeof v === 'number' && v >= 1 && v <= 5
+              );
+              const ratingCount = ratingValues.length;
+              const avgRating =
+                ratingCount > 0
+                  ? ratingValues.reduce((sum, v) => sum + v, 0) / ratingCount
+                  : 0;
+              const myRating = ratingsMap[uniquePlayUserId] || 0;
+
+              let trustLabel = 'Trusted';
+              let trustSub = 'Safe';
+              let trustTone = 'text-emerald-700';
+              let trustWarn = false;
+              if (ch?.isOfficial) {
+                trustLabel = 'Verified';
+                trustSub = 'Official';
+                trustTone = 'text-[#0266b8]';
+              } else if (ch?.guidelines) {
+                const gVals = Object.values(ch.guidelines);
+                if (gVals.includes('flag')) {
+                  trustLabel = 'Caution';
+                  trustSub = 'Flagged';
+                  trustTone = 'text-rose-600';
+                  trustWarn = true;
+                } else if (gVals.includes('warning') || !areAllGuidelinesClean(ch.guidelines)) {
+                  trustLabel = 'Review';
+                  trustSub = 'Warning';
+                  trustTone = 'text-amber-600';
+                  trustWarn = true;
+                }
+              }
+
               return (
-                <article className="surface-card rounded-2xl p-6 space-y-5">
+                <article className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
                   <div className="flex items-start gap-4">
                     <AppLogo
                       name={deepLinkApp.name}
@@ -1122,6 +1194,67 @@ export default function App() {
                   <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
                     {deepLinkApp.description}
                   </p>
+
+                  {/* Google Play Store–Style 4-Column Stats Strip (directly above Auto Play button) */}
+                  <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+                    <div className="grid grid-cols-4 min-w-[300px] items-center divide-x divide-slate-200 border-y border-slate-100 py-3">
+                      {/* 1. Rating */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <div className="inline-flex items-center gap-0.5 text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
+                          <span>{ratingCount > 0 ? avgRating.toFixed(1) : 'New'}</span>
+                          {ratingCount > 0 && (
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          {ratingCount > 0
+                            ? `${ratingCount} review${ratingCount === 1 ? '' : 's'}`
+                            : 'No ratings'}
+                        </span>
+                      </div>
+
+                      {/* 2. Auto Plays */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <span className="text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
+                          {formatCompactCount(deepLinkApp.autoPlays || 0)}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          Auto Plays
+                        </span>
+                      </div>
+
+                      {/* 3. Trust / Safety */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <div
+                          className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
+                        >
+                          {trustWarn ? (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span className="whitespace-nowrap">{trustLabel}</span>
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          {trustSub}
+                        </span>
+                      </div>
+
+                      {/* 4. Free / Paid */}
+                      <div className="flex flex-col items-center justify-center px-2 text-center">
+                        <span
+                          className={`text-sm font-bold leading-tight ${
+                            deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {deepLinkApp.isPaid ? 'Paid' : 'Free'}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                          Pricing
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
@@ -1179,6 +1312,42 @@ export default function App() {
                       Open Site
                     </a>
                   </div>
+
+                  {/* Real Interactive 1-5 Star Rating Row (persisted to Firestore) */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0f172a]">
+                        {myRating > 0 ? `Your rating: ${myRating} / 5` : 'Rate this app'}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {myRating > 0
+                          ? 'Tap any star to update your rating.'
+                          : 'Share an honest 1–5 star rating.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1" role="group" aria-label="Rate this app">
+                      {[1, 2, 3, 4, 5].map((starVal) => {
+                        const activeStar = starVal <= myRating;
+                        return (
+                          <button
+                            key={starVal}
+                            type="button"
+                            onClick={() => void handleRateApp(deepLinkApp, starVal)}
+                            aria-label={`Rate ${starVal} star${starVal === 1 ? '' : 's'}`}
+                            className="p-1.5 rounded-full hover:bg-amber-50 active:scale-90 transition-all cursor-pointer"
+                          >
+                            <Star
+                              className={`h-5 w-5 ${
+                                activeStar
+                                  ? 'fill-amber-400 text-amber-500'
+                                  : 'text-slate-300 hover:text-amber-400'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </article>
               );
             })()}
@@ -1214,6 +1383,7 @@ export default function App() {
             onToggleSave={handleToggleSave}
             onShareApp={(a) => void handleShareApp(a)}
             onReportApp={handleOpenReport}
+            onOpenAppDetail={openAppDetail}
             onZoomLogo={setZoomTarget}
             onCopyText={(txt, msg) => void copyToClipboard(txt, msg)}
           />
@@ -1265,6 +1435,7 @@ export default function App() {
             onOpenPublicChannel={openChannelPage}
             onOpenLccPopup={openLccPopup}
             onPublishApp={handlePublishApp}
+            onUpdateApp={handleUpdateAppDetails}
             onTogglePublicCounts={handleTogglePublicCounts}
             onUpdateChannelLogo={handleUpdateChannelLogo}
             onUpdateChannelDetails={handleUpdateChannelDetails}
@@ -1365,9 +1536,13 @@ export default function App() {
                             }
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="font-bold text-xs text-[#0f172a] leading-snug">
+                            <button
+                              type="button"
+                              onClick={() => openAppDetail(app)}
+                              className="font-bold text-xs text-[#0f172a] hover:text-[#0266b8] hover:underline leading-snug text-left truncate block max-w-full cursor-pointer"
+                            >
                               {app.name}
-                            </p>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -1523,6 +1698,7 @@ export default function App() {
                 onShare={(a) => void handleShareApp(a)}
                 onReport={handleOpenReport}
                 onOpenChannel={openChannelPage}
+                onOpenAppDetail={openAppDetail}
                 onOpenLccPopup={openLccPopup}
                 onZoomLogo={setZoomTarget}
               />

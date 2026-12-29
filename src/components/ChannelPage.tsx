@@ -56,6 +56,7 @@ interface ChannelPageProps {
   onToggleSave: (appId: string) => void;
   onShareApp: (app: StoreApp) => void;
   onReportApp: (app: StoreApp) => void;
+  onOpenAppDetail?: (app: StoreApp) => void;
   onZoomLogo: (target: LogoZoomTarget) => void;
   onCopyText: (text: string, msg: string) => void;
 }
@@ -80,6 +81,7 @@ export function ChannelPage({
   onToggleSave,
   onShareApp,
   onReportApp,
+  onOpenAppDetail,
   onZoomLogo,
   onCopyText,
 }: ChannelPageProps) {
@@ -389,6 +391,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenAppDetail={onOpenAppDetail}
                     onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />
@@ -416,6 +419,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenAppDetail={onOpenAppDetail}
                     onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />
@@ -443,6 +447,7 @@ export function ChannelPage({
                     onShare={onShareApp}
                     onReport={onReportApp}
                     onOpenChannel={() => {}}
+                    onOpenAppDetail={onOpenAppDetail}
                     onOpenLccPopup={(ch) => onOpenLccPopup(ch, { hideViewChannel: true })}
                     onZoomLogo={onZoomLogo}
                   />

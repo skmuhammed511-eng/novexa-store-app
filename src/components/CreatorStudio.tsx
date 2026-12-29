@@ -63,6 +63,10 @@ interface CreatorStudioProps {
   onOpenPublicChannel: (channelId: string) => void;
   onOpenLccPopup?: (channel: Channel) => void;
   onPublishApp: (input: NewAppInput, options?: { initialStatus?: 'pending' | 'approved' }) => Promise<void>;
+  onUpdateApp?: (
+    appId: string,
+    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+  ) => Promise<void>;
   isOfficialStudio?: boolean;
   isOwnerAuthenticated?: boolean;
   onTogglePublicCounts: (channelId: string, show: boolean) => Promise<void>;
@@ -91,6 +95,7 @@ export function CreatorStudio({
   onOpenPublicChannel,
   onOpenLccPopup,
   onPublishApp,
+  onUpdateApp,
   isOfficialStudio = false,
   isOwnerAuthenticated = false,
   onTogglePublicCounts,
@@ -108,6 +113,7 @@ export function CreatorStudio({
   const [logoUrl, setLogoUrl] = useState('');
   const [category, setCategory] = useState<AppCategory>('Tools');
   const [description, setDescription] = useState('');
+  const [isPaid, setIsPaid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description)
@@ -117,6 +123,15 @@ export function CreatorStudio({
   const [editLogo, setEditLogo] = useState(channel.logoUrl);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Edit Published App modal state (Logo, Name, Description, Pricing — URL permanently locked)
+  const [editingApp, setEditingApp] = useState<StoreApp | null>(null);
+  const [editAppName, setEditAppName] = useState('');
+  const [editAppDesc, setEditAppDesc] = useState('');
+  const [editAppLogo, setEditAppLogo] = useState('');
+  const [editAppIsPaid, setEditAppIsPaid] = useState(false);
+  const [editAppError, setEditAppError] = useState('');
+  const [savingAppEdit, setSavingAppEdit] = useState(false);
 
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | BadgeStageNumber>('all');
 
@@ -128,7 +143,7 @@ export function CreatorStudio({
   // Universal Cropper state
   const [cropState, setCropState] = useState<{
     file: File;
-    target: 'app-logo' | 'channel-logo';
+    target: 'app-logo' | 'channel-logo' | 'edit-app-logo';
   } | null>(null);
 
   // Interactive 2-step Monetization Flow + Owner DTC Reset confirmation modal
@@ -228,6 +243,50 @@ export function CreatorStudio({
   const allCriteriaMet =
     critSupporters && critAutoPlays && critUsageTime && allGuidelinesClean && !allGuidelinesViolated;
 
+  const openEditApp = (app: StoreApp) => {
+    setEditingApp(app);
+    setEditAppName(app.name);
+    setEditAppDesc(app.description);
+    setEditAppLogo(app.logoUrl || '');
+    setEditAppIsPaid(Boolean(app.isPaid));
+    setEditAppError('');
+  };
+
+  const handleUploadEditAppLogo = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    setCropState({ file, target: 'edit-app-logo' });
+  };
+
+  const handleSaveEditApp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingApp || !onUpdateApp) return;
+    setEditAppError('');
+    if (!editAppName.trim()) {
+      setEditAppError('App name is required.');
+      return;
+    }
+    if (editAppDesc.trim().length < 10) {
+      setEditAppError('Description must be at least 10 characters.');
+      return;
+    }
+    setSavingAppEdit(true);
+    try {
+      await onUpdateApp(editingApp.id, {
+        name: editAppName.trim(),
+        description: editAppDesc.trim(),
+        logoUrl: editAppLogo.trim(),
+        isPaid: editAppIsPaid,
+      });
+      setEditingApp(null);
+    } catch {
+      setEditAppError('Could not save app changes. Please try again.');
+    } finally {
+      setSavingAppEdit(false);
+    }
+  };
+
   const handleUploadAppLogo = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -264,6 +323,7 @@ export function CreatorStudio({
           logoUrl,
           category,
           description,
+          isPaid,
           channelId: channel.id,
           channelName: channel.name,
           channelHandle: channel.handle,
@@ -274,6 +334,7 @@ export function CreatorStudio({
       setUrl('');
       setLogoUrl('');
       setDescription('');
+      setIsPaid(false);
       onToast(
         status === 'approved'
           ? 'Published live on Novexa Store!'
@@ -326,9 +387,154 @@ export function CreatorStudio({
             setLogoUrl(dataUrl);
           } else if (target === 'channel-logo') {
             setEditLogo(dataUrl);
+          } else if (target === 'edit-app-logo') {
+            setEditAppLogo(dataUrl);
           }
         }}
       />
+
+      {/* Dedicated Edit Published App Modal (Logo, Name, Description, Pricing — URL LOCKED) */}
+      {editingApp && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Published App"
+          onClick={() => setEditingApp(null)}
+        >
+          <div
+            className="w-full sm:max-w-md max-h-[90dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white border border-slate-300 shadow-2xl overflow-hidden animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-slate-200">
+              <h2 className="font-bold text-base text-[#0f172a]">Edit App</h2>
+              <button
+                type="button"
+                onClick={() => setEditingApp(null)}
+                aria-label="Close Edit App"
+                className="p-2 shrink-0 text-[#0f172a] hover:bg-slate-100 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="h-5 w-5" strokeWidth={2.2} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveEditApp(e)}
+              className="flex-1 overflow-y-auto p-5 space-y-4 pb-safe"
+            >
+              <div className="flex flex-col items-center gap-3">
+                <AppLogo
+                  name={editAppName || editingApp.name}
+                  logoUrl={editAppLogo}
+                  logoGradient={editingApp.logoGradient}
+                  size="xl"
+                  shape="square"
+                />
+                <div className="w-full flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={editAppLogo}
+                    onChange={(e) => setEditAppLogo(e.target.value)}
+                    placeholder="App Logo URL (optional)"
+                    className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-[#0f172a]"
+                  />
+                  <label className="secondary-btn h-[44px] px-4 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap">
+                    <ImagePlus className="h-4 w-4 text-[#0266b8]" />
+                    Upload & Crop
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadEditAppLogo}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">App Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editAppName}
+                  onChange={(e) => {
+                    setEditAppName(e.target.value);
+                    if (editAppError) setEditAppError('');
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 text-slate-500" />
+                  App Link (Locked)
+                </label>
+                <input
+                  type="url"
+                  value={editingApp.url}
+                  disabled
+                  readOnly
+                  className="w-full min-h-[46px] px-4 rounded-xl border border-slate-200 bg-slate-100 text-xs sm:text-sm text-slate-500 cursor-not-allowed select-all"
+                />
+                <p className="text-[11px] font-medium text-slate-500 pt-0.5">
+                  Link cannot be changed after publishing.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Pricing</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditAppIsPaid(false)}
+                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
+                      !editAppIsPaid ? 'emerald-btn border-emerald-700/60' : 'secondary-btn'
+                    }`}
+                  >
+                    Free
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditAppIsPaid(true)}
+                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
+                      editAppIsPaid ? 'install-btn border-indigo-700/60' : 'secondary-btn'
+                    }`}
+                  >
+                    Paid
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Description (min 10 chars) *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={editAppDesc}
+                  onChange={(e) => {
+                    setEditAppDesc(e.target.value);
+                    if (editAppError) setEditAppError('');
+                  }}
+                  className="w-full p-3.5 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
+                />
+              </div>
+
+              {editAppError && (
+                <p className="text-xs font-semibold text-rose-600">{editAppError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingAppEdit}
+                className="autoplay-btn w-full min-h-[48px] rounded-full font-bold text-sm cursor-pointer disabled:opacity-60"
+              >
+                {savingAppEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Dedicated Edit Channel Modal — ONLY place to edit Channel Logo */}
       {editOpen && (
@@ -635,21 +841,35 @@ export function CreatorStudio({
                       shape="square"
                     />
                     <div className="min-w-0">
-                      <p className="font-bold text-sm text-[#0f172a] leading-snug">{app.name}</p>
-                      <p className="text-xs text-slate-600 tabular-nums">{app.category}</p>
+                      <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
+                      <p className="text-xs text-slate-600 tabular-nums">
+                        {app.category} · {app.isPaid ? 'Paid' : 'Free'}
+                      </p>
                     </div>
                   </div>
-                  <span
-                    className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
-                      app.status === 'approved'
-                        ? 'bg-emerald-700 text-white'
-                        : app.status === 'rejected'
-                          ? 'bg-red-600 text-white'
-                          : 'bg-amber-600 text-white'
-                    }`}
-                  >
-                    {app.status}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onUpdateApp && (
+                      <button
+                        type="button"
+                        onClick={() => openEditApp(app)}
+                        className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                    )}
+                    <span
+                      className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
+                        app.status === 'approved'
+                          ? 'bg-emerald-700 text-white'
+                          : app.status === 'rejected'
+                            ? 'bg-red-600 text-white'
+                            : 'bg-amber-600 text-white'
+                      }`}
+                    >
+                      {app.status}
+                    </span>
+                  </div>
                 </div>
               ))
             )}
@@ -657,15 +877,21 @@ export function CreatorStudio({
         </div>
       )}
 
-      {/* 2. ANALYTICS */}
+      {/* 2. ANALYTICS — Shows Supports for ALL channels, Joiners ONLY when monetized */}
       {tab === 'analytics' && (
         <div className="space-y-4">
-          <div className={`grid gap-3 ${channel.isOfficial ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
-            {!channel.isOfficial && (
+          <div className={`grid gap-3 ${isMonetized ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
+            <div className="surface-card rounded-2xl p-4">
+              <p className="text-xs font-medium text-slate-600">Supports</p>
+              <p className="font-sans text-2xl font-bold text-pink-700 tabular-nums mt-1">
+                {channel.supporters.toLocaleString()}
+              </p>
+            </div>
+            {isMonetized && (
               <div className="surface-card rounded-2xl p-4">
-                <p className="text-xs font-medium text-slate-600">Supporters</p>
-                <p className="font-sans text-2xl font-bold text-pink-700 tabular-nums mt-1">
-                  {channel.supporters.toLocaleString()}
+                <p className="text-xs font-medium text-slate-600">Joiners</p>
+                <p className="font-sans text-2xl font-bold text-indigo-700 tabular-nums mt-1">
+                  {joinersCount.toLocaleString()}
                 </p>
               </div>
             )}
@@ -675,7 +901,7 @@ export function CreatorStudio({
                 {totalAutoPlays.toLocaleString()}
               </p>
             </div>
-            <div className={`surface-card rounded-2xl p-4 ${channel.isOfficial ? '' : 'col-span-2 sm:col-span-1'}`}>
+            <div className={`surface-card rounded-2xl p-4 ${isMonetized ? '' : 'col-span-2 sm:col-span-1'}`}>
               <p className="text-xs font-medium text-slate-600">Lifetime Usage</p>
               <p className="font-sans text-2xl font-bold text-emerald-700 tabular-nums mt-1">
                 {(totalUsageMinutes / 60).toFixed(1)}h
@@ -707,23 +933,35 @@ export function CreatorStudio({
                       shape="square"
                     />
                     <div className="min-w-0">
-                      <p className="font-bold text-sm text-[#0f172a] leading-snug">{app.name}</p>
+                      <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
                       <p className="text-xs text-slate-600 tabular-nums">
                         {app.autoPlays} plays · {Math.round((app.usageSeconds || 0) / 60)}m usage
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
-                      app.status === 'approved'
-                        ? 'bg-emerald-700 text-white'
-                        : app.status === 'rejected'
-                          ? 'bg-red-600 text-white'
-                          : 'bg-amber-600 text-white'
-                    }`}
-                  >
-                    {app.status}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onUpdateApp && (
+                      <button
+                        type="button"
+                        onClick={() => openEditApp(app)}
+                        className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                    )}
+                    <span
+                      className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
+                        app.status === 'approved'
+                          ? 'bg-emerald-700 text-white'
+                          : app.status === 'rejected'
+                            ? 'bg-red-600 text-white'
+                            : 'bg-amber-600 text-white'
+                      }`}
+                    >
+                      {app.status}
+                    </span>
+                  </div>
                 </div>
               ))
             )}
@@ -801,6 +1039,30 @@ export function CreatorStudio({
                 {cat}
               </button>
             ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700">Pricing</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsPaid(false)}
+                className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
+                  !isPaid ? 'emerald-btn border-emerald-700/60' : 'secondary-btn'
+                }`}
+              >
+                Free
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPaid(true)}
+                className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
+                  isPaid ? 'install-btn border-indigo-700/60' : 'secondary-btn'
+                }`}
+              >
+                Paid
+              </button>
+            </div>
           </div>
 
           <textarea
