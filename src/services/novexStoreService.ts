@@ -30,7 +30,7 @@ import {
   areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
-  containsReservedBrandTerm,
+  checkReservedBrandName,
   DEFAULT_GUIDELINES,
   GuidelineKey,
   GuidelineState,
@@ -571,12 +571,15 @@ export const novexStoreService = {
     }
   },
 
-  async createChannel(channel: Channel, setDeviceFlag = true): Promise<Channel> {
+  async createChannel(
+    channel: Channel,
+    setDeviceFlag = true,
+    options?: { isOwnerAuthenticated?: boolean }
+  ): Promise<Channel> {
+    const isExempt = Boolean(channel.isOfficial || options?.isOwnerAuthenticated);
     if (
-      !channel.isOfficial &&
-      (containsReservedBrandTerm(channel.name) ||
-        containsReservedBrandTerm(channel.handle) ||
-        containsReservedBrandTerm(channel.description || ''))
+      !isExempt &&
+      (checkReservedBrandName(channel.name) || checkReservedBrandName(channel.handle))
     ) {
       throw new Error(RESERVED_BRAND_ERROR);
     }
@@ -601,8 +604,12 @@ export const novexStoreService = {
 
   async updateChannelDetails(
     channelId: string,
-    patch: { name?: string; description?: string; logoUrl?: string }
+    patch: { name?: string; description?: string; logoUrl?: string },
+    options?: { isExempt?: boolean }
   ): Promise<void> {
+    if (!options?.isExempt && patch.name && checkReservedBrandName(patch.name)) {
+      throw new Error(RESERVED_BRAND_ERROR);
+    }
     await updateDoc(doc(db, COLLECTIONS.channels, channelId), patch);
   },
 

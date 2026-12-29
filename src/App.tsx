@@ -580,7 +580,9 @@ export default function App() {
   }, []);
 
   const handleChannelCreated = async (channel: Channel, linkedAccount: NovexaAccount) => {
-    await novexStoreService.createChannel(channel, true);
+    await novexStoreService.createChannel(channel, true, {
+      isOwnerAuthenticated: ownerUnlocked,
+    });
     setDeviceChannelId(channel.id);
     handleAuthenticated(linkedAccount);
     showToast('Channel created!');
@@ -620,10 +622,12 @@ export default function App() {
     patch: { name: string; description: string; logoUrl: string }
   ) => {
     try {
-      await novexStoreService.updateChannelDetails(channelId, patch);
+      const target = channels.find((c) => c.id === channelId);
+      const isExempt = Boolean(ownerUnlocked || target?.isOfficial);
+      await novexStoreService.updateChannelDetails(channelId, patch, { isExempt });
       showToast('Channel updated!');
-    } catch {
-      showToast('Could not update channel.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update channel.');
       throw new Error('Update failed');
     }
   };
@@ -822,11 +826,7 @@ export default function App() {
     </div>
   );
 
-  const renderEmptyState = (
-    title: string,
-    subtitle: string,
-    action?: { label: string; onClick: () => void }
-  ) => (
+  const renderEmptyState = (title: string, subtitle: string) => (
     <div className="surface-card rounded-2xl p-10 text-center space-y-3">
       <div className="mx-auto h-14 w-14 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400">
         <PackageOpen className="h-7 w-7" />
@@ -835,28 +835,12 @@ export default function App() {
         <h2 className="text-lg font-bold text-[#0f172a]">{title}</h2>
         <p className="text-sm text-slate-600 max-w-sm mx-auto">{subtitle}</p>
       </div>
-      {action && (
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={action.onClick}
-            className="secondary-btn h-[42px] px-5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center cursor-pointer"
-          >
-            {action.label}
-          </button>
-        </div>
-      )}
     </div>
   );
 
-  const renderAppGrid = (
-    list: StoreApp[],
-    emptyTitle: string,
-    emptySubtitle: string,
-    emptyAction?: { label: string; onClick: () => void }
-  ) => {
+  const renderAppGrid = (list: StoreApp[], emptyTitle: string, emptySubtitle: string) => {
     if (isHydrating) return renderSkeletonGrid();
-    if (list.length === 0) return renderEmptyState(emptyTitle, emptySubtitle, emptyAction);
+    if (list.length === 0) return renderEmptyState(emptyTitle, emptySubtitle);
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {list.map((app) => (
@@ -1119,6 +1103,7 @@ export default function App() {
           <CreateChannelFlow
             activeAccount={activeAccount}
             hasDeviceChannel={hasDeviceChannel}
+            isOwnerAuthenticated={ownerUnlocked}
             onBack={() => setScreen({ type: 'tabs' })}
             onCreated={handleChannelCreated}
             onOpenChannel={openChannelPage}
@@ -1137,6 +1122,7 @@ export default function App() {
             appeals={appeals}
             initialTab={studioInitialTab}
             isOfficialStudio={Boolean(ownerUnlocked && activeStudioChannel.isOfficial)}
+            isOwnerAuthenticated={ownerUnlocked}
             onBack={() => {
               if (studioReturnTarget === 'owner-studio' && ownerUnlocked) {
                 setOwnerSelectedChannelId(null);
@@ -1319,8 +1305,7 @@ export default function App() {
                 {renderAppGrid(
                   filteredStoreApps,
                   storeChipFilter === 'all' ? t.noAppsYet : 'No apps in this filter yet',
-                  t.allAppsSubtitle,
-                  { label: 'Submit an App', onClick: handleOpenSubmitApp }
+                  t.allAppsSubtitle
                 )}
               </div>
             )}

@@ -36,7 +36,7 @@ import {
   areAllGuidelinesClean,
   Channel,
   ChannelAppeal,
-  containsReservedBrandTerm,
+  checkReservedBrandName,
   GUIDELINE_LABELS,
   isOfficialCompanyDtcChannel,
   NewAppInput,
@@ -58,6 +58,7 @@ interface CreatorStudioProps {
   onOpenPublicChannel: (channelId: string) => void;
   onPublishApp: (input: NewAppInput, options?: { initialStatus?: 'pending' | 'approved' }) => Promise<void>;
   isOfficialStudio?: boolean;
+  isOwnerAuthenticated?: boolean;
   onTogglePublicCounts: (channelId: string, show: boolean) => Promise<void>;
   onUpdateChannelLogo: (channelId: string, logoUrl: string) => Promise<void>;
   onUpdateChannelDetails: (
@@ -83,6 +84,7 @@ export function CreatorStudio({
   onOpenPublicChannel,
   onPublishApp,
   isOfficialStudio = false,
+  isOwnerAuthenticated = false,
   onTogglePublicCounts,
   onUpdateChannelDetails,
   onActivatePartner,
@@ -104,6 +106,7 @@ export function CreatorStudio({
   const [editName, setEditName] = useState(channel.name);
   const [editDesc, setEditDesc] = useState(channel.description);
   const [editLogo, setEditLogo] = useState(channel.logoUrl);
+  const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | BadgeStageNumber>('all');
@@ -127,20 +130,23 @@ export function CreatorStudio({
     setEditName(channel.name);
     setEditDesc(channel.description);
     setEditLogo(channel.logoUrl);
+    setEditError('');
     setEditOpen(true);
   };
 
+  const exemptBrandCheck = Boolean(
+    isOwnerAuthenticated || isOfficialStudio || channel.isOfficial || isOfficialCompanyDtcChannel(channel)
+  );
+
   const handleSaveEditChannel = async (e: FormEvent) => {
     e.preventDefault();
+    setEditError('');
     if (!editName.trim()) {
-      onToast('Channel name is required.');
+      setEditError('Channel name is required.');
       return;
     }
-    if (
-      !channel.isOfficial &&
-      (containsReservedBrandTerm(editName) || containsReservedBrandTerm(editDesc))
-    ) {
-      onToast(RESERVED_BRAND_ERROR);
+    if (!exemptBrandCheck && checkReservedBrandName(editName)) {
+      setEditError(RESERVED_BRAND_ERROR);
       return;
     }
     setSavingEdit(true);
@@ -353,9 +359,15 @@ export function CreatorStudio({
                   type="text"
                   required
                   value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  onChange={(e) => {
+                    setEditName(e.target.value);
+                    if (editError) setEditError('');
+                  }}
                   className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
                 />
+                {editError && (
+                  <p className="text-xs font-semibold text-rose-600 pt-0.5">{editError}</p>
+                )}
               </div>
 
               <div className="space-y-1">

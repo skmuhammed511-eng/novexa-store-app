@@ -245,29 +245,123 @@ export function areAllGuidelinesViolated(g: AccountGuidelines): boolean {
 }
 
 /**
- * Strictly matches ONLY the official company DTC channel (Novexar DTC / Novixia DTC).
- * Requires channel.isOfficial === true AND name/handle containing novexar or novixia.
+ * Strictly matches ONLY the official company DTC channel (Novexa DTC / Novexar DTC / Novixia DTC).
+ * Requires channel.isOfficial === true AND matching company DTC name/handle.
  */
 export function isOfficialCompanyDtcChannel(
   channel?: Pick<Channel, 'isOfficial' | 'name' | 'handle'> | null
 ): boolean {
   if (!channel || !channel.isOfficial) return false;
   const hay = `${channel.name || ''} ${channel.handle || ''}`.toLowerCase();
-  return hay.includes('novexar') || hay.includes('novixia');
+  return (
+    hay.includes('novexar') ||
+    hay.includes('novixia') ||
+    (hay.includes('novexa') && hay.includes('dtc'))
+  );
 }
 
 export const RESERVED_BRAND_ERROR =
-  'Reserved name not allowed — you cannot use "Novexar" or "Novexa" in a channel name, handle, description, or password.';
+  "This name or handle contains a reserved brand term ('Novexa') and cannot be used. Please choose another name.";
+
+export const RESERVED_BRAND_PASSWORD_WARNING =
+  "Security tip: Avoid using 'Novexa' in your password for better protection.";
+
+const RESERVED_ENGLISH_VARIANTS = [
+  'novexa',
+  'novexar',
+  'novexsa',
+  'nobexa',
+  'nobexsa',
+  'novaxa',
+  'novexia',
+  'novex',
+  'novksa',
+  'novx',
+  'novexaa',
+  'novexxa',
+];
+
+const RESERVED_BENGALI_VARIANTS = [
+  'নোভেক্সা',
+  'নভেক্সা',
+  'নভিক্সা',
+  'নোবিক্সা',
+  'নোবক্সা',
+  'নোভেক্স',
+  'নোবিক্স',
+];
+
+const SEPARATOR_REGEX =
+  /[\s\u200B-\u200D\uFEFF\u00A0._\-/\\|,;:!?()[\]{}'"+*~`^#%&=<>\u2010-\u2015]+/g;
+
+function mapLookalikes(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/4/g, 'a')
+    .replace(/5/g, 's')
+    .replace(/@/g, 'a')
+    .replace(/\$/g, 's');
+}
+
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+/**
+ * Checks if an input contains the reserved "Novexa" brand name or close lookalikes/misspellings
+ * in English (with separator stripping + digit/symbol lookalike mapping + edit-distance 1 typo check)
+ * or Bengali.
+ */
+export function checkReservedBrandName(input: string): boolean {
+  if (!input) return false;
+
+  // 1. Bengali variant check (ignore spaces, zero-width chars, and common separators)
+  const strippedRaw = input.replace(SEPARATOR_REGEX, '');
+  if (RESERVED_BENGALI_VARIANTS.some((term) => strippedRaw.includes(term))) {
+    return true;
+  }
+
+  // 2. English normalization: lowercase + lookalike mapping + strip separators
+  const mapped = mapLookalikes(input);
+  const collapsed = mapped.replace(SEPARATOR_REGEX, '');
+  if (RESERVED_ENGLISH_VARIANTS.some((term) => collapsed.includes(term))) {
+    return true;
+  }
+
+  // 3. Simple typo check: 5–7 char token starting with 'nov' or 'nob' within edit distance 1 of 'novexa'
+  const tokens = mapped.split(SEPARATOR_REGEX).filter(Boolean);
+  for (const token of tokens) {
+    if (
+      token.length >= 5 &&
+      token.length <= 7 &&
+      (token.startsWith('nov') || token.startsWith('nob')) &&
+      /^[a-z]+$/.test(token) &&
+      editDistance(token, 'novexa') <= 1
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function containsReservedBrandTerm(value: string): boolean {
-  if (!value) return false;
-  const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return (
-    normalized.includes('novexar') ||
-    normalized.includes('novexa') ||
-    normalized.includes('novixia') ||
-    normalized.includes('novexatbc') ||
-    normalized.includes('novexadtc') ||
-    normalized.includes('novexamarket')
-  );
+  return checkReservedBrandName(value);
 }

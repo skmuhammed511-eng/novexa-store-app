@@ -9,7 +9,7 @@ import {
 import {
   CHANNEL_CATEGORIES,
   Channel,
-  containsReservedBrandTerm,
+  checkReservedBrandName,
   DEFAULT_GUIDELINES,
   NovexaAccount,
   RESERVED_BRAND_ERROR,
@@ -20,6 +20,7 @@ import { ImageCropperModal } from './ImageCropperModal';
 interface CreateChannelFlowProps {
   activeAccount: NovexaAccount | null;
   hasDeviceChannel: boolean;
+  isOwnerAuthenticated?: boolean;
   onBack: () => void;
   onCreated: (channel: Channel, linkedAccount: NovexaAccount) => Promise<void>;
   onOpenChannel: (channelId: string) => void;
@@ -29,6 +30,7 @@ interface CreateChannelFlowProps {
 export function CreateChannelFlow({
   activeAccount,
   hasDeviceChannel,
+  isOwnerAuthenticated = false,
   onBack,
   onCreated,
   onOpenChannel,
@@ -114,7 +116,10 @@ export function CreateChannelFlow({
       );
       return;
     }
-    if (containsReservedBrandTerm(channelName) || containsReservedBrandTerm(rawHandle)) {
+    if (
+      !isOwnerAuthenticated &&
+      (checkReservedBrandName(channelName) || checkReservedBrandName(rawHandle))
+    ) {
       setStepError(RESERVED_BRAND_ERROR);
       return;
     }
@@ -137,9 +142,8 @@ export function CreateChannelFlow({
       return;
     }
     if (
-      containsReservedBrandTerm(channelName) ||
-      containsReservedBrandTerm(handle) ||
-      containsReservedBrandTerm(description)
+      !isOwnerAuthenticated &&
+      (checkReservedBrandName(channelName) || checkReservedBrandName(handle))
     ) {
       setStepError(RESERVED_BRAND_ERROR);
       return;
@@ -343,7 +347,7 @@ export function CreateChannelFlow({
                 required
                 value={channelName}
                 onChange={(e) => handleChannelNameChange(e.target.value)}
-                placeholder="e.g. Novexa Labs"
+                placeholder="e.g. Bright Labs"
                 className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
               />
             </div>
@@ -362,7 +366,7 @@ export function CreateChannelFlow({
                     setHandleEdited(true);
                     setHandle(e.target.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 24));
                   }}
-                  placeholder="NovexaLabs"
+                  placeholder="BrightLabs"
                   className="flex-1 min-h-[48px] px-1.5 bg-transparent font-sans text-sm text-[#0f172a] focus:outline-none"
                 />
               </div>
