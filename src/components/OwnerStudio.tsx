@@ -1,0 +1,1226 @@
+import { ChangeEvent, FormEvent, useState } from 'react';
+import {
+  AlertOctagon,
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  Flag,
+  ImagePlus,
+  Inbox,
+  LayoutDashboard,
+  LayoutGrid,
+  Lock,
+  MessageSquare,
+  Pin,
+  PlusCircle,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import {
+  ALL_BADGES,
+  BADGE_STAGES,
+  BadgeStageNumber,
+  getHighestBadge,
+  MONETIZED_BADGE_ASSET,
+} from '../data/badges';
+import { Translations } from '../i18n/translations';
+import { APPEALS_EMAIL, OWNER_EMAIL } from '../lib/firebase';
+import {
+  isSafeHttpUrl,
+  isValidMixedCaseHandle,
+  normalizeExternalUrl,
+  novexStoreService,
+} from '../services/novexStoreService';
+import {
+  APP_CATEGORIES,
+  AppCategory,
+  AppReport,
+  areAllGuidelinesClean,
+  CHANNEL_CATEGORIES,
+  Channel,
+  ChannelAppeal,
+  DEFAULT_GUIDELINES,
+  GUIDELINE_LABELS,
+  GuidelineKey,
+  GuidelineState,
+  NewAppInput,
+  StoreApp,
+  SupportTicket,
+} from '../types/store';
+import { AppLogo } from './AppLogo';
+import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
+import { ImageCropperModal } from './ImageCropperModal';
+
+interface OwnerStudioProps {
+  t: Translations;
+  apps: StoreApp[];
+  channels: Channel[];
+  tickets: SupportTicket[];
+  reports: AppReport[];
+  appeals: ChannelAppeal[];
+  isUnlocked: boolean;
+  onUnlock: () => void;
+  onLock: () => void;
+  onBack: () => void;
+  onCreateOfficialChannel: (channel: Channel) => Promise<void>;
+  onPublishApp: (
+    input: NewAppInput,
+    options?: { initialStatus?: 'pending' | 'approved' }
+  ) => Promise<void>;
+  onOpenOfficialStudio: (channelId: string) => void;
+  onApproveApp: (app: StoreApp) => Promise<void>;
+  onRejectApp: (app: StoreApp) => Promise<void>;
+  onDeleteApp: (appId: string) => Promise<void>;
+  onPinFeaturedApp: (app: StoreApp) => Promise<void>;
+  onUpdateGuideline: (channel: Channel, key: GuidelineKey, value: GuidelineState) => Promise<void>;
+  onRestoreChannel: (channelId: string, appealId?: string) => Promise<void>;
+  onDeleteChannelPermanently: (channelId: string, appealId?: string) => Promise<void>;
+  onResolveReport: (reportId: string) => Promise<void>;
+  onReplyTicket: (ticket: SupportTicket, replyText: string) => Promise<void>;
+  onToast: (msg: string) => void;
+}
+
+type OwnerTab = 'apps' | 'official' | 'channels' | 'badges' | 'inbox';
+type InboxSubTab = 'appeals' | 'reports' | 'tickets';
+
+export function OwnerStudio({
+  t,
+  apps,
+  channels,
+  tickets,
+  reports,
+  appeals,
+  isUnlocked,
+  onUnlock,
+  onLock,
+  onBack,
+  onCreateOfficialChannel,
+  onPublishApp,
+  onOpenOfficialStudio,
+  onApproveApp,
+  onRejectApp,
+  onDeleteApp,
+  onPinFeaturedApp,
+  onUpdateGuideline,
+  onRestoreChannel,
+  onDeleteChannelPermanently,
+  onResolveReport,
+  onReplyTicket,
+  onToast,
+}: OwnerStudioProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+
+  const [tab, setTab] = useState<OwnerTab>('apps');
+  const [inboxTab, setInboxTab] = useState<InboxSubTab>('appeals');
+  const [badgeFilter, setBadgeFilter] = useState<'all' | BadgeStageNumber>('all');
+  const [previewAppId, setPreviewAppId] = useState<string | null>(null);
+
+  // Official channel form
+  const [offName, setOffName] = useState('');
+  const [offHandle, setOffHandle] = useState('');
+  const [offCategory, setOffCategory] = useState<string>(CHANNEL_CATEGORIES[0]);
+  const [offDesc, setOffDesc] = useState('');
+  const [offLogo, setOffLogo] = useState('');
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropTarget, setCropTarget] = useState<'official-logo' | 'app-logo'>('official-logo');
+
+  // Direct publish app form (Owner Studio & Official Channels)
+  const [pubChannelId, setPubChannelId] = useState('');
+  const [pubName, setPubName] = useState('');
+  const [pubUrl, setPubUrl] = useState('');
+  const [pubLogo, setPubLogo] = useState('');
+  const [pubCategory, setPubCategory] = useState<AppCategory>('Tools');
+  const [pubDesc, setPubDesc] = useState('');
+  const [pubLive, setPubLive] = useState(true);
+  const [pubSubmitting, setPubSubmitting] = useState(false);
+
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  // Real Firebase Auth login — Exact official email + password ONLY (no password reset, no chips, no hints)
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    setSigningIn(true);
+    try {
+      await novexStoreService.signInOwnerWithFirebaseAuth(email, password);
+      setPassword('');
+      onUnlock();
+      onToast('Owner Studio unlocked!');
+    } catch {
+      setLoginError(t.ownerInvalid);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  if (!isUnlocked) {
+    return (
+      <div className="max-w-md mx-auto space-y-4 pt-2 px-1">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label={t.backToStore}
+          className="p-2 -ml-1 text-[#0f172a] hover:bg-slate-100 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
+        >
+          <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
+        </button>
+
+        <form onSubmit={handleLogin} className="surface-card rounded-2xl p-6 space-y-4">
+          <div className="mx-auto h-14 w-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-700 text-white shadow-sm flex items-center justify-center">
+            <Lock className="h-6 w-6" />
+          </div>
+          <div className="text-center space-y-1">
+            <h1 className="text-2xl font-bold text-[#0f172a]">Owner Studio</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">{t.ownerPrompt}</p>
+          </div>
+
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Official Email"
+            autoComplete="off"
+            className="w-full h-[48px] px-4 rounded-xl border border-slate-300 bg-white font-sans text-sm text-[#0f172a] focus:outline-none focus:border-indigo-600"
+          />
+
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            className="w-full h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] focus:outline-none focus:border-indigo-600"
+          />
+
+          {loginError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700 leading-relaxed">
+              {loginError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={signingIn}
+            className="w-full h-[48px] rounded-full install-btn font-semibold text-sm inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+          >
+            {signingIn ? t.ownerVerifying : t.signIn}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const handleLogoFile = (
+    e: ChangeEvent<HTMLInputElement>,
+    target: 'official-logo' | 'app-logo' = 'official-logo'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    setCropTarget(target);
+    setCropFile(file);
+  };
+
+  const handleCreateOfficial = async (e: FormEvent) => {
+    e.preventDefault();
+    const rawHandle = offHandle.trim().replace(/^@/, '');
+    if (!offName.trim() || !isValidMixedCaseHandle(rawHandle)) {
+      onToast('Enter channel name and mixed-case handle.');
+      return;
+    }
+    const ch: Channel = {
+      id: `ch-off-${Date.now().toString(36)}`,
+      ownerUserId: 'OWNER',
+      ownerEmail: OWNER_EMAIL,
+      name: offName.trim(),
+      handle: `@${rawHandle}`,
+      category: offCategory,
+      logoUrl: offLogo.trim(),
+      logoGradient: 'from-sky-600 to-indigo-700',
+      description: offDesc.trim() || `Official ${offName.trim()} channel.`,
+      country: 'Global',
+      gender: 'Prefer not to say',
+      birthday: '1995-01-01',
+      joinDate: new Date().toISOString(),
+      supporters: 0,
+      supportedBy: [],
+      totalViews: 0,
+      totalAutoPlays: 0,
+      totalUsageSeconds: 0,
+      guidelines: { ...DEFAULT_GUIDELINES },
+      monetized: true,
+      suspended: false,
+      isOfficial: true,
+      showPublicCounts: false,
+    };
+    await onCreateOfficialChannel(ch);
+    setOffName('');
+    setOffHandle('');
+    setOffDesc('');
+    setOffLogo('');
+    onToast('Official channel created!');
+  };
+
+  const officialChannels = channels.filter((c) => c.isOfficial);
+  const selectedPubChannel =
+    officialChannels.find((c) => c.id === pubChannelId) ||
+    channels.find((c) => c.id === pubChannelId) ||
+    officialChannels[0] ||
+    null;
+
+  const handleDirectPublish = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedPubChannel) {
+      onToast('Create an Official Channel first to publish apps.');
+      return;
+    }
+    const norm = normalizeExternalUrl(pubUrl);
+    if (
+      !pubName.trim() ||
+      !norm.startsWith('https://') ||
+      !isSafeHttpUrl(norm) ||
+      pubDesc.trim().length < 10
+    ) {
+      onToast('Provide App Name, a valid https:// URL, and a short description (min 10 chars).');
+      return;
+    }
+    setPubSubmitting(true);
+    try {
+      const status = pubLive ? 'approved' : 'pending';
+      await onPublishApp(
+        {
+          name: pubName,
+          url: norm,
+          logoUrl: pubLogo,
+          category: pubCategory,
+          description: pubDesc,
+          channelId: selectedPubChannel.id,
+          channelName: selectedPubChannel.name,
+          channelHandle: selectedPubChannel.handle,
+        },
+        { initialStatus: status }
+      );
+      setPubName('');
+      setPubUrl('');
+      setPubLogo('');
+      setPubDesc('');
+      onToast(
+        status === 'approved'
+          ? `Published live under ${selectedPubChannel.handle}!`
+          : 'Submitted to pending review queue.'
+      );
+      setTab('apps');
+    } catch {
+      onToast('Could not publish app.');
+    } finally {
+      setPubSubmitting(false);
+    }
+  };
+
+  const pendingAppsCount = apps.filter((a) => a.status === 'pending').length;
+  const openAppealsCount = appeals.filter((a) => a.status === 'pending').length;
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const openTicketsCount = tickets.filter((t) => t.status === 'open').length;
+  const totalInboxCount = openAppealsCount + openReportsCount + openTicketsCount;
+
+  return (
+    <div className="space-y-5">
+      <ImageCropperModal
+        open={Boolean(cropFile)}
+        file={cropFile}
+        title={
+          cropTarget === 'app-logo'
+            ? 'Crop & Resize App Logo'
+            : 'Crop & Resize Official Logo'
+        }
+        onCancel={() => setCropFile(null)}
+        onConfirm={(dataUrl) => {
+          setCropFile(null);
+          if (cropTarget === 'app-logo') setPubLogo(dataUrl);
+          else setOffLogo(dataUrl);
+        }}
+      />
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to Store"
+            className="p-2 -ml-1 shrink-0 text-[#0f172a] hover:bg-slate-100 rounded-lg active:scale-95 transition-all inline-flex items-center justify-center cursor-pointer"
+          >
+            <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="font-bold text-lg sm:text-xl text-[#0f172a] flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-indigo-600 shrink-0" />
+              <span>Owner Studio</span>
+            </h1>
+            <p className="font-sans text-xs text-slate-500">Official Management Console</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void novexStoreService.signOutOwnerFirebaseAuth();
+            onLock();
+            onBack();
+          }}
+          className="dark-btn h-[40px] px-4 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+        >
+          <Lock className="h-3.5 w-3.5" />
+          Lock
+        </button>
+      </div>
+
+      {/* 1. Review & Approve Apps + Preview Live URL + Pin Featured Spotlight */}
+      {tab === 'apps' && (
+        <div className="space-y-3">
+          {apps.length === 0 ? (
+            <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+              No apps submitted to Firestore yet.
+            </div>
+          ) : (
+            apps.map((app) => {
+              const isPreviewing = previewAppId === app.id;
+              return (
+                <article key={app.id} className="surface-card rounded-2xl p-4 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <AppLogo
+                      name={app.name}
+                      logoUrl={app.logoUrl}
+                      logoGradient={app.logoGradient}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-semibold text-base text-[#0f172a] truncate">
+                          {app.name}
+                        </h2>
+                        {app.pinned && (
+                          <span className="text-[11px] font-bold text-[#0284c7]">
+                            Pinned Spotlight
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {app.category} · {app.channelHandle} ·{' '}
+                        <strong className="capitalize text-[#0f172a]">{app.status}</strong>
+                      </p>
+                      <p className="font-sans text-[11px] text-[#0284c7] truncate mt-0.5">
+                        {app.url}
+                      </p>
+                      <p className="text-xs text-slate-700 mt-1">{app.description}</p>
+                    </div>
+                  </div>
+
+                  {isPreviewing && (
+                    <div className="rounded-xl overflow-hidden border border-slate-300 bg-white">
+                      <div className="flex items-center justify-between px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs">
+                        <span className="font-sans text-slate-600 truncate">{app.url}</span>
+                        <a
+                          href={app.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#0284c7] font-semibold flex items-center gap-1 shrink-0"
+                        >
+                          New Tab <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                      <iframe
+                        src={app.url}
+                        title={`Preview ${app.name}`}
+                        className="w-full h-64 border-0"
+                        sandbox="allow-scripts allow-same-origin allow-forms"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewAppId(isPreviewing ? null : app.id)}
+                      className="min-h-[42px] px-4 rounded-full secondary-btn text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="h-4 w-4" />
+                      {isPreviewing ? 'Hide Preview' : 'Preview URL'}
+                    </button>
+
+                    {app.status !== 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() => void onApproveApp(app)}
+                        className="emerald-btn min-h-[42px] px-4 rounded-full font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-4 w-4" /> Approve
+                      </button>
+                    )}
+
+                    {app.status === 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() => void onPinFeaturedApp(app)}
+                        className={`min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                          app.pinned ? 'autoplay-btn' : 'secondary-btn'
+                        }`}
+                      >
+                        <Pin className="h-3.5 w-3.5" />
+                        {app.pinned ? 'Unpin Spotlight' : 'Pin Spotlight'}
+                      </button>
+                    )}
+
+                    {app.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        onClick={() => void onRejectApp(app)}
+                        className="min-h-[42px] px-4 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-600/60 text-white font-semibold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                      >
+                        <XCircle className="h-4 w-4" /> Reject
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteApp(app.id)}
+                      className="danger-btn min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" /> Delete
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* 2. Official Channels & Direct App Publishing */}
+      {tab === 'official' && (
+        <div className="space-y-5">
+          {/* Publish App / Game Directly from Owner Studio */}
+          <form onSubmit={handleDirectPublish} className="surface-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <LayoutDashboard className="h-5 w-5 text-indigo-600" />
+              <h2 className="font-bold text-base text-[#0f172a]">
+                Publish App or Game (Owner Studio)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600">
+              Publish directly under any Official Channel or Creator Studio channel. Enable live
+              publish to make it appear immediately for all visitors.
+            </p>
+
+            {channels.length === 0 ? (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900">
+                Create an Official Channel below first so your published app has an LCC studio tag.
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">
+                    Publish As Channel *
+                  </label>
+                  <select
+                    value={selectedPubChannel?.id || ''}
+                    onChange={(e) => setPubChannelId(e.target.value)}
+                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                  >
+                    {officialChannels.length > 0 && (
+                      <optgroup label="Official Channels">
+                        {officialChannels.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.handle})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {channels.filter((c) => !c.isOfficial).length > 0 && (
+                      <optgroup label="Other Channels">
+                        {channels
+                          .filter((c) => !c.isOfficial)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.handle})
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <AppLogo name={pubName || 'App'} logoUrl={pubLogo} size="md" shape="square" />
+                  <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={pubLogo}
+                      onChange={(e) => setPubLogo(e.target.value)}
+                      placeholder="App Logo URL (optional)"
+                      className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                    />
+                    <label className="secondary-btn h-[46px] px-4 rounded-full flex items-center justify-center gap-1.5 text-xs cursor-pointer shrink-0 whitespace-nowrap">
+                      <ImagePlus className="h-4 w-4 text-[#0266b8]" />
+                      Upload & Crop
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleLogoFile(e, 'app-logo')}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={pubName}
+                  onChange={(e) => setPubName(e.target.value)}
+                  placeholder="App or Game Name *"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <input
+                  type="url"
+                  required
+                  value={pubUrl}
+                  onChange={(e) => setPubUrl(e.target.value)}
+                  placeholder="https://your-web-app.com *"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {APP_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setPubCategory(cat)}
+                      className={`min-h-[42px] rounded-full text-xs sm:text-sm font-bold border-[1.5px] cursor-pointer transition-all active:scale-95 ${
+                        pubCategory === cat
+                          ? 'bg-[#0266b8] border-[#014f8f] text-white'
+                          : 'secondary-btn'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  required
+                  rows={3}
+                  value={pubDesc}
+                  onChange={(e) => setPubDesc(e.target.value)}
+                  placeholder="Short description (min 10 chars) *"
+                  className="w-full p-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
+                />
+
+                <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 cursor-pointer">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#0f172a]">
+                      Publish Live Immediately
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Makes the app visible right away to all Novexa Store visitors.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={pubLive}
+                    onChange={(e) => setPubLive(e.target.checked)}
+                    className="h-5 w-5 accent-indigo-600 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={pubSubmitting}
+                  className="install-btn w-full min-h-[50px] rounded-full font-semibold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  {pubSubmitting
+                    ? 'Publishing...'
+                    : pubLive
+                      ? 'Publish Live Now'
+                      : 'Submit for Review'}
+                </button>
+              </>
+            )}
+          </form>
+
+          {/* Existing Official Channels — Open Studio just like regular creators */}
+          {officialChannels.length > 0 && (
+            <section className="surface-card rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold text-base text-[#0f172a]">
+                Official Channels ({officialChannels.length})
+              </h2>
+              <div className="space-y-2.5">
+                {officialChannels.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AppLogo
+                        name={ch.name}
+                        logoUrl={ch.logoUrl}
+                        logoGradient={ch.logoGradient}
+                        size="sm"
+                        shape="circle"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-[#0f172a] truncate">{ch.name}</p>
+                        <p className="font-sans text-xs text-[#0284c7] truncate">
+                          {ch.handle} · Official
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenOfficialStudio(ch.id)}
+                      className="autoplay-btn h-[40px] px-4 rounded-full text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5" />
+                      Open Studio
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Create Official Channel */}
+          <form onSubmit={handleCreateOfficial} className="surface-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <PlusCircle className="h-5 w-5 text-[#0284c7]" />
+              <h2 className="font-bold text-base text-[#0f172a]">Create Official Channel</h2>
+            </div>
+            <p className="text-xs text-slate-600">
+              Official channels hide their public Support count while still allowing users to tap
+              SUPPORT. You can publish apps directly under any Official Channel.
+            </p>
+
+            <div className="flex items-center gap-3">
+              <AppLogo name={offName || 'O'} logoUrl={offLogo} size="md" shape="circle" />
+              <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={offLogo}
+                  onChange={(e) => setOffLogo(e.target.value)}
+                  placeholder="Logo Image URL (optional)"
+                  className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+                <label className="secondary-btn min-h-[48px] px-5 rounded-full flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
+                  <ImagePlus className="h-4 w-4 text-[#0284c7]" />
+                  Crop Logo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleLogoFile(e, 'official-logo')}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              required
+              value={offName}
+              onChange={(e) => setOffName(e.target.value)}
+              placeholder="Official Channel Name *"
+              className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+            />
+            <input
+              type="text"
+              required
+              value={offHandle}
+              onChange={(e) => setOffHandle(e.target.value.replace(/[^A-Za-z0-9_]/g, ''))}
+              placeholder="MixedCaseHandle (no @) *"
+              className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white font-sans text-sm text-[#0f172a]"
+            />
+            <select
+              value={offCategory}
+              onChange={(e) => setOffCategory(e.target.value)}
+              className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+            >
+              {CHANNEL_CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <textarea
+              rows={2}
+              value={offDesc}
+              onChange={(e) => setOffDesc(e.target.value)}
+              placeholder="Description"
+              className="w-full p-3.5 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
+            />
+            <button
+              type="submit"
+              className="autoplay-btn w-full min-h-[52px] rounded-full font-semibold text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
+            >
+              Create Official Channel
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 3. Manage Channels & 5 Guidelines */}
+      {tab === 'channels' && (
+        <div className="space-y-4">
+          {channels.length === 0 ? (
+            <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+              No channels created yet.
+            </div>
+          ) : (
+            channels.map((ch) => {
+              const badge = getHighestBadge(ch.supporters);
+              const isMonetized = Boolean(ch.monetized && areAllGuidelinesClean(ch.guidelines));
+              return (
+                <section key={ch.id} className="surface-card rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <AppLogo
+                        name={ch.name}
+                        logoUrl={ch.logoUrl}
+                        logoGradient={ch.logoGradient}
+                        size="md"
+                        shape="circle"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-[0.35em] text-base font-bold text-[#0f172a] min-w-0">
+                          <h2 className="truncate">{ch.name}</h2>
+                          <ChannelBadges badge={badge} monetized={isMonetized} className="shrink-0" />
+                          {ch.suspended && (
+                            <span className="text-[11px] font-bold text-rose-600 shrink-0">
+                              SUSPENDED
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-sans text-xs text-[#0284c7] truncate">
+                          {ch.handle} {ch.isOfficial ? '· Official' : ''} ·{' '}
+                          {ch.supporters.toLocaleString()} supports
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ch.isOfficial && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenOfficialStudio(ch.id)}
+                          className="autoplay-btn min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <LayoutDashboard className="h-3.5 w-3.5" /> Open Studio
+                        </button>
+                      )}
+                      {ch.suspended && (
+                        <button
+                          type="button"
+                          onClick={() => void onRestoreChannel(ch.id)}
+                          className="emerald-btn min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> Restore Channel
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteChannelPermanently(ch.id)}
+                        className="danger-btn min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete Permanently
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {GUIDELINE_LABELS.map((item) => {
+                      const current = ch.guidelines[item.key] || 'none';
+                      return (
+                        <div
+                          key={item.key}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200"
+                        >
+                          <span className="text-xs font-medium text-[#0f172a]">{item.label}</span>
+                          <div className="flex items-center gap-1.5">
+                            {(['none', 'warning', 'flag'] as GuidelineState[]).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => void onUpdateGuideline(ch, item.key, st)}
+                                className={`min-h-[38px] px-3.5 rounded-full text-[11px] font-bold capitalize cursor-pointer ${
+                                  current === st
+                                    ? st === 'none'
+                                      ? 'emerald-btn'
+                                      : st === 'warning'
+                                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-700/60 text-white shadow-sm'
+                                        : 'danger-btn'
+                                    : 'secondary-btn'
+                                }`}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* 3B. Complete 150-Badge Showcase + Standalone Monetization Badge (Owner Studio ONLY) */}
+      {tab === 'badges' && (
+        <div className="space-y-4">
+          {/* Standalone Monetized Creator Badge ('M' + Crown) */}
+          <section className="rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-16 w-16 rounded-full bg-white/15 ring-2 ring-amber-300/70 flex items-center justify-center shrink-0">
+                <MonetizedBadge size={54} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
+                  Standalone Badge · Independent of Supporter Tier
+                </p>
+                <h2 className="text-lg font-bold text-white leading-snug">
+                  {MONETIZED_BADGE_ASSET.name} Badge (&apos;M&apos; + Crown)
+                </h2>
+                <p className="text-xs text-emerald-50/90 mt-0.5 leading-relaxed">
+                  Displayed independently next to a channel name once monetization is active and all
+                  5 guidelines are clean. Checkered corners clipped with circular CSS mask.
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-[0.35em] px-4 py-2 rounded-full bg-white text-[#0f172a] font-bold text-sm shadow-sm shrink-0 self-start sm:self-center">
+              <span>Preview Channel</span>
+              <MonetizedBadge />
+            </div>
+          </section>
+
+          {/* 150-Badge Verification System Grid */}
+          <section className="surface-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#0f172a] flex items-center gap-2">
+                  <Award className="h-5 w-5 text-indigo-600 shrink-0" />
+                  Complete 150-Badge Verification System
+                </h2>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed tabular-nums">
+                  100 Supporters unlocks <strong>#1 Pure Jet Black Checkmark</strong> · 101–299 no
+                  extra badge · 300+ unlocks Badges #2 through #150 up to 3 Crore (30M).
+                </p>
+              </div>
+              <span className="text-xs font-semibold px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 shrink-0">
+                100% Original Artwork
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBadgeFilter('all')}
+                className={`h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer border shadow-sm transition-all active:scale-95 ${
+                  badgeFilter === 'all'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 border-indigo-700/60 text-white'
+                    : 'secondary-btn'
+                }`}
+              >
+                All (150)
+              </button>
+              {BADGE_STAGES.map((st) => (
+                <button
+                  key={st.stage}
+                  type="button"
+                  onClick={() => setBadgeFilter(st.stage)}
+                  className={`h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer border shadow-sm transition-all active:scale-95 ${
+                    badgeFilter === st.stage
+                      ? 'bg-gradient-to-r from-sky-600 to-blue-700 border-blue-700/60 text-white'
+                      : 'secondary-btn'
+                  }`}
+                >
+                  S{st.stage}: {st.short} ({st.count})
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
+              {(badgeFilter === 'all'
+                ? ALL_BADGES
+                : ALL_BADGES.filter((b) => b.stage === badgeFilter)
+              ).map((badge) => (
+                <div
+                  key={badge.id}
+                  className="p-3 rounded-2xl border border-slate-200 bg-white hover:border-indigo-300 transition-colors flex flex-col items-center text-center gap-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+                >
+                  <div className="relative flex items-center justify-center">
+                    <BadgeSvg badge={badge} size={46} />
+                  </div>
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-[11px] font-bold text-[#0f172a] leading-tight">
+                      #{badge.id} {badge.name}
+                    </p>
+                    <p className="font-sans text-[10px] font-semibold text-slate-500 tabular-nums">
+                      {badge.thresholdLabel} supporters · S{badge.stage}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 4. Inbox: Appeals (hello@novexamarket.team), App Reports & Support Tickets */}
+      {tab === 'inbox' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl surface-card">
+            {(
+              [
+                { id: 'appeals', label: `Appeals (${openAppealsCount})` },
+                { id: 'reports', label: `Reports (${openReportsCount})` },
+                { id: 'tickets', label: `Tickets (${openTicketsCount})` },
+              ] as { id: InboxSubTab; label: string }[]
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setInboxTab(sub.id)}
+                className={`min-h-[44px] px-2 rounded-full text-xs font-semibold cursor-pointer ${
+                  inboxTab === sub.id ? 'autoplay-btn' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+
+          {inboxTab === 'appeals' && (
+            <div className="space-y-3">
+              {appeals.length === 0 ? (
+                <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+                  No appeals sent to {APPEALS_EMAIL} yet.
+                </div>
+              ) : (
+                appeals.map((apl) => (
+                  <article key={apl.id} className="surface-card rounded-2xl p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-sm text-[#0f172a] flex items-center gap-1.5">
+                          <AlertOctagon className="h-4 w-4 text-rose-600" />
+                          {apl.channelName} ({apl.channelHandle})
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {apl.ownerEmail} · {apl.reason}
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold uppercase text-[#0284c7]">
+                        {apl.status}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700">{apl.message}</p>
+                    {apl.status === 'pending' && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void onRestoreChannel(apl.channelId, apl.id)}
+                          className="emerald-btn min-h-[44px] px-5 rounded-full font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="h-4 w-4" /> Restore Channel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteChannelPermanently(apl.channelId, apl.id)}
+                          className="danger-btn min-h-[44px] px-5 rounded-full font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" /> Delete Permanently
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+
+          {inboxTab === 'reports' && (
+            <div className="space-y-3">
+              {reports.length === 0 ? (
+                <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+                  No app reports submitted yet.
+                </div>
+              ) : (
+                reports.map((rep) => (
+                  <article key={rep.id} className="surface-card rounded-2xl p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-sm text-[#0f172a] flex items-center gap-1.5">
+                          <Flag className="h-4 w-4 text-rose-600" />
+                          {rep.appName} ({rep.channelHandle})
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Reason: {rep.reason} · By {rep.reporterEmail}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-bold capitalize ${
+                          rep.status === 'resolved' ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {rep.status}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700">{rep.details}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {rep.status !== 'resolved' && (
+                        <button
+                          type="button"
+                          onClick={() => void onResolveReport(rep.id)}
+                          className="emerald-btn min-h-[44px] px-5 rounded-full font-semibold text-xs cursor-pointer"
+                        >
+                          Mark Resolved
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteApp(rep.appId)}
+                        className="danger-btn min-h-[44px] px-5 rounded-full font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete Reported App
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+
+          {inboxTab === 'tickets' && (
+            <div className="space-y-3">
+              {tickets.length === 0 ? (
+                <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-500">
+                  No support tickets yet.
+                </div>
+              ) : (
+                tickets.map((t) => (
+                  <article key={t.id} className="surface-card rounded-2xl p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-[#0f172a] flex items-center gap-1.5">
+                          <MessageSquare className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <span className="truncate">{t.subject}</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5 break-all">
+                          {t.userName} ({t.userEmail}) · {t.category}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
+                          t.status === 'replied'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-amber-500 text-white'
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700">{t.message}</p>
+                    {t.reply && (
+                      <p className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900">
+                        <strong>Replied:</strong> {t.reply}
+                      </p>
+                    )}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={replyDrafts[t.id] || ''}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
+                        }
+                        placeholder="Write reply..."
+                        className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const txt = replyDrafts[t.id]?.trim();
+                          if (!txt) return;
+                          await onReplyTicket(t, txt);
+                          setReplyDrafts((prev) => ({ ...prev, [t.id]: '' }));
+                          onToast('Reply sent!');
+                        }}
+                        className="emerald-btn min-h-[46px] px-5 rounded-full font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Send className="h-3.5 w-3.5" /> Reply
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {/* Dedicated 5-Tab Owner Studio Bottom Navigation Bar (Replaces Store/Apps/Games/Tips/Profile) */}
+      <nav
+        aria-label="Owner Studio navigation"
+        className="fixed bottom-0 inset-x-0 z-40 pb-safe bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(15,23,42,0.06)]"
+      >
+        <div className="mx-auto max-w-6xl grid grid-cols-5">
+          {(
+            [
+              { id: 'apps', label: 'Apps', Icon: LayoutGrid, count: pendingAppsCount },
+              { id: 'official', label: 'Official', Icon: PlusCircle, count: 0 },
+              { id: 'channels', label: 'Channels', Icon: Users, count: 0 },
+              { id: 'badges', label: 'Badges', Icon: Award, count: 0 },
+              { id: 'inbox', label: 'Inbox', Icon: Inbox, count: totalInboxCount },
+            ] as { id: OwnerTab; label: string; Icon: typeof LayoutGrid; count: number }[]
+          ).map(({ id, label, Icon, count }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setTab(id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative min-h-[62px] px-1 flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
+                  active ? 'text-indigo-600 font-bold' : 'text-slate-600 font-semibold hover:text-[#0f172a]'
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 h-[3px] w-8 rounded-b-full bg-indigo-600"
+                  />
+                )}
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {count > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold leading-none flex items-center justify-center tabular-nums">
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11px] leading-tight text-center">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

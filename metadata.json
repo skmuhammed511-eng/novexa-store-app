@@ -1,0 +1,6 @@
+{
+  "name": "Novex Store",
+  "description": "A sleek, mobile-first web app store and hub in the Novexa ecosystem with instant in-app Auto Play, developer analytics, and an admin approval queue.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,11 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/((?!assets/|pwa-|apple-touch-icon|manifest.json|service-worker.js|registerSW.js).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
