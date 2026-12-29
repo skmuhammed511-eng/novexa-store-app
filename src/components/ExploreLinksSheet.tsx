@@ -116,7 +116,7 @@ interface ExploreLinksSheetProps {
 }
 
 /**
- * YouTube-style Explore Links sheet triggered by the Compass icon left of "All".
+ * Full-height left-side Menu Drawer triggered by the Explore Compass icon left of "All".
  * Shows Owner-published external pages (Website, YouTube, Facebook, etc.) with smart Open buttons.
  */
 export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetProps) {
@@ -124,48 +124,56 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
 
   return (
     <div
-      className="fixed inset-0 z-[75] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[75] flex justify-start bg-black/50"
       role="dialog"
       aria-modal="true"
-      aria-label="Explore Links"
+      aria-label="Explore menu"
       onClick={onClose}
     >
-      <div
-        className="w-full sm:max-w-lg max-h-[82dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-slide-up"
+      <aside
+        className="w-[86vw] max-w-sm h-[100dvh] flex flex-col bg-slate-50 border-r border-slate-200 shadow-2xl overflow-x-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-200 shrink-0">
+        {/* Fixed Safe-Area Drawer Header matching SideDrawer */}
+        <div
+          className="flex items-center justify-between gap-3 px-4 pb-3.5 bg-white border-b border-slate-200 shrink-0"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="h-9 w-9 rounded-xl bg-slate-100 border border-slate-200 text-[#0f172a] flex items-center justify-center shrink-0">
-              <Compass className="h-5 w-5" strokeWidth={2.1} />
+            <span className="h-10 w-10 rounded-xl bg-slate-100 border border-slate-200 text-[#0f172a] flex items-center justify-center shrink-0">
+              <Compass className="h-5 w-5" strokeWidth={2.2} />
             </span>
             <div className="min-w-0">
               <h2 className="font-bold text-base text-[#0f172a] leading-snug truncate">
-                Explore &amp; Official Links
+                Explore Links
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
-                Pages, channels &amp; websites published by Novexa Store
+                Official pages &amp; websites
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close explore links"
-            className="h-9 w-9 rounded-lg text-[#0f172a] hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Close explore menu"
+            className="h-9 w-9 rounded-full text-[#0f172a] hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition-all"
           >
             <X className="h-5 w-5" strokeWidth={2.2} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto thin-scrollbar p-4 space-y-2.5 pb-safe">
+        {/* Smoothly Scrollable Menu Body */}
+        <div
+          className="flex-1 overflow-y-auto thin-scrollbar p-3.5 space-y-2.5"
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)' }}
+        >
           {links.length === 0 ? (
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center space-y-2">
-              <div className="mx-auto h-12 w-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-400">
+            <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400">
                 <Compass className="h-6 w-6" />
               </div>
               <p className="font-bold text-sm text-[#0f172a]">No links published yet</p>
-              <p className="text-xs text-slate-500 max-w-xs mx-auto">
+              <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
                 Official websites, YouTube channels, Facebook pages, and other links will appear
                 here once published.
               </p>
@@ -175,9 +183,12 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
               const meta = getOfficialLinkMeta(link.type);
               const style = getOfficialLinkStyle(link.type);
               return (
-                <div
+                <a
                   key={link.id}
-                  className="rounded-2xl bg-white border border-slate-200 p-3.5 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-2xl bg-white border border-slate-200 hover:border-slate-300 p-3 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] active:scale-[0.985] transition-all"
                 >
                   <span
                     className={`h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
@@ -189,7 +200,7 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
                       {link.title}
                     </h3>
                     <p className="text-[11px] font-semibold text-slate-500 truncate">
-                      {meta.label}
+                      {link.buttonLabel || meta.defaultButton || meta.label}
                     </p>
                     {link.description && (
                       <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
@@ -197,21 +208,13 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
                       </p>
                     )}
                   </div>
-                  <a
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`h-[38px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap shadow-sm transition-all active:scale-95 ${style.btnClass}`}
-                  >
-                    <span>{link.buttonLabel || meta.defaultButton || 'Open'}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  </a>
-                </div>
+                  <ExternalLink className="h-4 w-4 text-slate-400 shrink-0" />
+                </a>
               );
             })
           )}
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

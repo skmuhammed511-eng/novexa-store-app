@@ -28,6 +28,7 @@ import { buildChannelShareUrl } from '../services/novexStoreService';
 import {
   Channel,
   ChannelJoiner,
+  isAppVisibleToViewer,
   isOfficialCompanyDtcChannel,
   StoreApp,
 } from '../types/store';
@@ -100,8 +101,18 @@ export function ChannelPage({
     joinersList.some((j) => j.uid === currentUserId);
   const highestBadge = getHighestBadge(channel.supporters);
   const approvedChannelApps = useMemo(
-    () => apps.filter((a) => a.channelId === channel.id && a.status === 'approved'),
-    [apps, channel.id]
+    () =>
+      apps.filter((a) => {
+        if (a.channelId !== channel.id || a.status !== 'approved') return false;
+        return isAppVisibleToViewer(
+          a,
+          channel,
+          currentUserId,
+          isOwnerOfChannel ? channel.id : null,
+          isOwnerOfChannel
+        );
+      }),
+    [apps, channel, currentUserId, isOwnerOfChannel]
   );
   const toolApps = approvedChannelApps.filter((a) => a.category !== 'Games');
   const gameApps = approvedChannelApps.filter((a) => a.category === 'Games');

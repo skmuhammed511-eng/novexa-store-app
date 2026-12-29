@@ -26,6 +26,7 @@ import {
 import {
   AccountGuidelines,
   AppReport,
+  AppVisibility,
   areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
@@ -496,6 +497,7 @@ export const novexStoreService = {
       channelName: input.channelName,
       channelHandle: input.channelHandle,
       status: initialStatus,
+      visibility: input.visibility || 'public',
       pinned: false,
       isPaid: Boolean(input.isPaid),
       ratings: {},
@@ -507,7 +509,7 @@ export const novexStoreService = {
       updatedAt: now,
     };
     await setDoc(doc(db, COLLECTIONS.apps, id), app);
-    if (initialStatus === 'approved') {
+    if (initialStatus === 'approved' && (app.visibility || 'public') === 'public') {
       await this.pushNotification({
         userId: 'all',
         type: 'approval',
@@ -520,7 +522,13 @@ export const novexStoreService = {
 
   async updateAppDetails(
     appId: string,
-    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+    patch: {
+      name: string;
+      description: string;
+      logoUrl: string;
+      isPaid?: boolean;
+      visibility?: AppVisibility;
+    }
   ): Promise<void> {
     // URL / displayUrl are intentionally immutable after publishing and NEVER written here.
     const updateData: Partial<StoreApp> = {
@@ -531,6 +539,9 @@ export const novexStoreService = {
     };
     if (typeof patch.isPaid === 'boolean') {
       updateData.isPaid = patch.isPaid;
+    }
+    if (patch.visibility) {
+      updateData.visibility = patch.visibility;
     }
     await updateDoc(doc(db, COLLECTIONS.apps, appId), updateData);
   },

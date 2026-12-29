@@ -53,6 +53,7 @@ import {
 import {
   AppCategory,
   AppReport,
+  AppVisibility,
   areAllGuidelinesClean,
   BottomTab,
   Channel,
@@ -60,6 +61,7 @@ import {
   ChannelJoiner,
   GuidelineKey,
   GuidelineState,
+  isAppVisibleToViewer,
   isOfficialCompanyDtcChannel,
   LanguageCode,
   NewAppInput,
@@ -161,6 +163,10 @@ export default function App() {
   const [officialLinks, setOfficialLinks] = useState<OfficialLink[]>([]);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
+  const [lastSeenNotifAt, setLastSeenNotifAt] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return window.localStorage.getItem('novex_last_seen_notif_at_v1') || '';
+  });
 
   // Inline toast
   const [toast, setToast] = useState<string | null>(null);
@@ -331,8 +337,12 @@ export default function App() {
 
   const approvedApps = useMemo(
     () =>
-      apps.filter((a) => a.status === 'approved' && !suspendedChannelIds.has(a.channelId)),
-    [apps, suspendedChannelIds]
+      apps.filter((a) => {
+        if (a.status !== 'approved' || suspendedChannelIds.has(a.channelId)) return false;
+        const ch = channels.find((c) => c.id === a.channelId);
+        return isAppVisibleToViewer(a, ch, currentUserId, userChannel?.id, ownerUnlocked);
+      }),
+    [apps, channels, suspendedChannelIds, currentUserId, userChannel?.id, ownerUnlocked]
   );
 
   const sortedStoreApps = useMemo(() => {
@@ -401,9 +411,30 @@ export default function App() {
   );
 
   const unreadNotifCount = useMemo(
-    () => notifications.filter((n) => !n.readBy?.includes(uniquePlayUserId)).length,
-    [notifications, uniquePlayUserId]
+    () =>
+      notifications.filter((n) => {
+        if (n.readBy?.includes(uniquePlayUserId)) return false;
+        if (lastSeenNotifAt && (n.createdAt || '') <= lastSeenNotifAt) return false;
+        return true;
+      }).length,
+    [notifications, uniquePlayUserId, lastSeenNotifAt]
   );
+
+  // Safety auto-approve: if any app under an Official Channel ever enters 'pending', approve it immediately
+  const autoApprovedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!ownerUnlocked) return;
+    apps.forEach((a) => {
+      if (a.status !== 'pending' || autoApprovedIdsRef.current.has(a.id)) return;
+      const ch = channels.find((c) => c.id === a.channelId);
+      if (ch?.isOfficial) {
+        autoApprovedIdsRef.current.add(a.id);
+        void novexStoreService.updateAppStatus(a, 'approved').catch(() => {
+          autoApprovedIdsRef.current.delete(a.id);
+        });
+      }
+    });
+  }, [apps, channels, ownerUnlocked]);
 
   const activeChannel = useMemo(() => {
     if (screen.type !== 'channel') return null;
@@ -412,8 +443,14 @@ export default function App() {
 
   const deepLinkApp = useMemo(() => {
     if (screen.type !== 'app-detail') return null;
-    return apps.find((a) => a.id === screen.appId) || null;
-  }, [screen, apps]);
+    const found = apps.find((a) => a.id === screen.appId) || null;
+    if (!found) return null;
+    const ch = channels.find((c) => c.id === found.channelId);
+    if (!isAppVisibleToViewer(found, ch, currentUserId, userChannel?.id, ownerUnlocked)) {
+      return null;
+    }
+    return found;
+  }, [screen, apps, channels, currentUserId, userChannel?.id, ownerUnlocked]);
 
   const copyToClipboard = useCallback(
     async (text: string, label: string) => {
@@ -567,10 +604,23 @@ export default function App() {
     showToast(next.includes(appId) ? 'Saved!' : 'Removed from saved');
   };
 
+  const isOwnerOfApp = useCallback(
+    (app: StoreApp): boolean => {
+      if (userChannel && userChannel.id === app.channelId) return true;
+      if (activeAccount && channels.some((c) => c.id === app.channelId && c.ownerUserId === activeAccount.id)) {
+        return true;
+      }
+      return false;
+    },
+    [userChannel, activeAccount, channels]
+  );
+
   const handleAutoPlay = (app: StoreApp) => {
     setPlayingApp(app);
     const updatedRecent = novexStoreService.addRecentlyPlayed(app.id);
     setRecentAppIds(updatedRecent);
+    // Monetization fairness rule: Creator's own plays (private or public) NEVER count toward analytics/monetization
+    if (isOwnerOfApp(app)) return;
     void novexStoreService.incrementAutoPlay(app, uniquePlayUserId).catch(() => {
       // Non-blocking analytics increment
     });
@@ -613,11 +663,16 @@ export default function App() {
     }
   };
 
-  const handleRecordUsageSeconds = useCallback((app: StoreApp, seconds: number) => {
-    void novexStoreService.addUsageSeconds(app, seconds).catch(() => {
-      // Non-blocking usage flush
-    });
-  }, []);
+  const handleRecordUsageSeconds = useCallback(
+    (app: StoreApp, seconds: number) => {
+      // Monetization fairness rule: Creator's own usage time NEVER counts toward monetization
+      if (isOwnerOfApp(app)) return;
+      void novexStoreService.addUsageSeconds(app, seconds).catch(() => {
+        // Non-blocking usage flush
+      });
+    },
+    [isOwnerOfApp]
+  );
 
   const handleChannelCreated = async (channel: Channel, linkedAccount: NovexaAccount) => {
     await novexStoreService.createChannel(channel, true, {
@@ -641,7 +696,13 @@ export default function App() {
 
   const handleUpdateAppDetails = async (
     appId: string,
-    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+    patch: {
+      name: string;
+      description: string;
+      logoUrl: string;
+      isPaid?: boolean;
+      visibility?: AppVisibility;
+    }
   ) => {
     try {
       await novexStoreService.updateAppDetails(appId, patch);
@@ -903,12 +964,20 @@ export default function App() {
     }
   };
 
-  const handleMarkAllRead = async () => {
+  const handleMarkAllRead = async (silent = false) => {
+    const latestTs = notifications.reduce(
+      (max, n) => ((n.createdAt || '') > max ? n.createdAt || '' : max),
+      new Date().toISOString()
+    );
+    setLastSeenNotifAt(latestTs);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('novex_last_seen_notif_at_v1', latestTs);
+    }
     try {
       await novexStoreService.markAllNotificationsRead(notifications, uniquePlayUserId);
-      showToast('All marked as read');
+      if (!silent) showToast('All marked as read');
     } catch {
-      showToast('Could not update notifications.');
+      if (!silent) showToast('Could not update notifications.');
     }
   };
 
@@ -1004,7 +1073,12 @@ export default function App() {
           <div className="flex items-center gap-0 shrink-0 -mr-0.5">
             <button
               type="button"
-              onClick={() => setNotifOpen(true)}
+              onClick={() => {
+                setNotifOpen(true);
+                if (unreadNotifCount > 0) {
+                  void handleMarkAllRead(true);
+                }
+              }}
               aria-label={t.notifications}
               className="relative h-10 w-10 sm:h-11 sm:w-11 rounded-full flex items-center justify-center text-[#0f172a] hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
             >
@@ -1162,6 +1236,7 @@ export default function App() {
                       logoUrl={deepLinkApp.logoUrl}
                       logoGradient={deepLinkApp.logoGradient}
                       size="xl"
+                      className="rounded-[22px]"
                       onClick={() =>
                         setZoomTarget({
                           name: deepLinkApp.name,
@@ -1187,15 +1262,18 @@ export default function App() {
                           officialDtc={isOfficialCompanyDtcChannel(ch)}
                         />
                       </button>
-                      <p className="text-xs text-slate-500 mt-1">{deepLinkApp.category}</p>
+                      <p className="text-xs text-slate-500 mt-1 capitalize">
+                        {deepLinkApp.category}
+                        {(deepLinkApp.visibility || 'public') !== 'public'
+                          ? ` · ${deepLinkApp.visibility}`
+                          : ''}
+                      </p>
                     </div>
                   </div>
 
-                  <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-                    {deepLinkApp.description}
-                  </p>
-
-                  {/* Google Play Store–Style 4-Column Stats Strip (directly above Auto Play button) */}
+                  {/* Google Play Store–Style 4-Column Stats Strip
+                      - Regular apps: Rating | Auto Plays | Trust | Free/Paid
+                      - Official apps: Rating | Trust (Verified) | Free/Paid | Size (Web) — NO Auto Plays! */}
                   <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
                     <div className="grid grid-cols-4 min-w-[300px] items-center divide-x divide-slate-200 border-y border-slate-100 py-3">
                       {/* 1. Rating */}
@@ -1213,70 +1291,112 @@ export default function App() {
                         </span>
                       </div>
 
-                      {/* 2. Auto Plays */}
-                      <div className="flex flex-col items-center justify-center px-2 text-center">
-                        <span className="text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
-                          {formatCompactCount(deepLinkApp.autoPlays || 0)}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                          Auto Plays
-                        </span>
-                      </div>
-
-                      {/* 3. Trust / Safety */}
-                      <div className="flex flex-col items-center justify-center px-2 text-center">
-                        <div
-                          className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
-                        >
-                          {trustWarn ? (
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          <span className="whitespace-nowrap">{trustLabel}</span>
+                      {/* 2. Auto Plays (hidden for Official channels — shows Trust here instead) */}
+                      {!ch?.isOfficial ? (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <span className="text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
+                            {formatCompactCount(deepLinkApp.autoPlays || 0)}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            Auto Plays
+                          </span>
                         </div>
-                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                          {trustSub}
-                        </span>
-                      </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <div
+                            className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                            <span className="whitespace-nowrap">{trustLabel}</span>
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            {trustSub}
+                          </span>
+                        </div>
+                      )}
 
-                      {/* 4. Free / Paid */}
-                      <div className="flex flex-col items-center justify-center px-2 text-center">
-                        <span
-                          className={`text-sm font-bold leading-tight ${
-                            deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          {deepLinkApp.isPaid ? 'Paid' : 'Free'}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
-                          Pricing
-                        </span>
-                      </div>
+                      {/* 3. Trust / Safety (regular) OR Free / Paid (Official) */}
+                      {!ch?.isOfficial ? (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <div
+                            className={`inline-flex items-center gap-1 text-sm font-bold leading-tight ${trustTone}`}
+                          >
+                            {trustWarn ? (
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span className="whitespace-nowrap">{trustLabel}</span>
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            {trustSub}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <span
+                            className={`text-sm font-bold leading-tight ${
+                              deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {deepLinkApp.isPaid ? 'Paid' : 'Free'}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            Pricing
+                          </span>
+                        </div>
+                      )}
+
+                      {/* 4. Free / Paid (regular) OR Size / Instant Web (Official) */}
+                      {!ch?.isOfficial ? (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <span
+                            className={`text-sm font-bold leading-tight ${
+                              deepLinkApp.isPaid ? 'text-indigo-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {deepLinkApp.isPaid ? 'Paid' : 'Free'}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            Pricing
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center px-2 text-center">
+                          <span className="text-sm font-bold text-[#0f172a] leading-tight">
+                            Web
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
+                            No Install
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleAutoPlay(deepLinkApp)}
-                      className="autoplay-btn flex-1 min-w-[160px] min-h-[50px] px-6 rounded-full font-semibold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      {t.autoPlay}
-                    </button>
+                  {/* Full-Width Play Store–Style Primary Auto Play Button */}
+                  <button
+                    type="button"
+                    onClick={() => handleAutoPlay(deepLinkApp)}
+                    className="autoplay-btn w-full min-h-[52px] px-6 rounded-full font-bold text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {t.autoPlay}
+                  </button>
 
+                  {/* Secondary Actions Row */}
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleToggleSave(deepLinkApp.id)}
                       aria-label="Save App"
-                      className={`relative h-[48px] w-[48px] rounded-full flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
+                      className={`relative h-[44px] w-[44px] shrink-0 rounded-full flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
                         isSaved
                           ? 'bg-gradient-to-br from-amber-400 to-orange-500 border-amber-600 text-white'
                           : 'secondary-btn'
                       }`}
                     >
-                      <Bookmark className={`h-5 w-5 ${isSaved ? 'fill-current opacity-35' : ''}`} />
+                      <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current opacity-35' : ''}`} />
                       <Star
                         className={`h-2.5 w-2.5 absolute ${isSaved ? 'fill-current' : ''}`}
                       />
@@ -1286,7 +1406,7 @@ export default function App() {
                       type="button"
                       onClick={() => void handleShareApp(deepLinkApp)}
                       aria-label="Share App"
-                      className="min-h-[50px] min-w-[50px] rounded-full secondary-btn flex items-center justify-center cursor-pointer"
+                      className="h-[44px] w-[44px] shrink-0 rounded-full secondary-btn flex items-center justify-center cursor-pointer"
                     >
                       <Share2 className="h-4 w-4" />
                     </button>
@@ -1296,7 +1416,7 @@ export default function App() {
                         type="button"
                         onClick={() => handleOpenReport(deepLinkApp)}
                         aria-label={t.reportApp}
-                        className="min-h-[50px] min-w-[50px] rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
+                        className="h-[44px] w-[44px] shrink-0 rounded-full secondary-btn flex items-center justify-center text-slate-600 hover:text-red-600 cursor-pointer"
                       >
                         <Flag className="h-4 w-4" />
                       </button>
@@ -1306,11 +1426,21 @@ export default function App() {
                       href={deepLinkApp.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[50px] px-5 rounded-full secondary-btn text-xs font-semibold flex items-center gap-1.5"
+                      className="h-[44px] flex-1 px-4 rounded-full secondary-btn text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <ExternalLink className="h-4 w-4" />
+                      <ExternalLink className="h-4 w-4 shrink-0" />
                       Open Site
                     </a>
+                  </div>
+
+                  {/* About this app / Description directly below Auto Play */}
+                  <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                    <h2 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                      About this app
+                    </h2>
+                    <p className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+                      {deepLinkApp.description}
+                    </p>
                   </div>
 
                   {/* Real Interactive 1-5 Star Rating Row (persisted to Firestore) */}
@@ -1808,7 +1938,11 @@ export default function App() {
         channels={channels}
         onAutoPlay={handleAutoPlay}
         onOpenChannel={openChannelPage}
+        onOpenAppDetail={openAppDetail}
         onOpenLccPopup={openLccPopup}
+        viewerUserId={currentUserId}
+        viewerChannelId={userChannel?.id || null}
+        isOwnerUnlocked={ownerUnlocked}
         placeholder={t.searchPlaceholder}
       />
 

@@ -1,4 +1,14 @@
-import { Bookmark, Flag, Play, Share2, Star } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  Bookmark,
+  Globe,
+  Lock,
+  Play,
+  Share2,
+  Star,
+  Users,
+  X,
+} from 'lucide-react';
 import { getHighestBadge } from '../data/badges';
 import {
   Channel,
@@ -25,11 +35,7 @@ interface AppCardProps {
   onZoomLogo: (target: LogoZoomTarget) => void;
 }
 
-function formatCompact(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-  return String(n);
-}
+const LONG_PRESS_MS = 450;
 
 export function AppCard({
   app,
@@ -40,140 +46,276 @@ export function AppCard({
   onAutoPlay,
   onToggleSave,
   onShare,
-  onReport,
   onOpenChannel,
   onOpenAppDetail,
   onOpenLccPopup,
   onZoomLogo,
 }: AppCardProps) {
   const badge = channel ? getHighestBadge(channel.supporters) : null;
-  const isOfficial = Boolean(channel?.isOfficial);
   const isMonetized = Boolean(channel?.monetized);
-  // Privacy rule: Hide play/view counts on public cards BY DEFAULT unless creator enables it
-  const showCounts = Boolean(channel?.showPublicCounts);
+  const visibility = app.visibility || 'public';
+
+  const [quickPreviewOpen, setQuickPreviewOpen] = useState(false);
+  const pressTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+  const touchMovedRef = useRef(false);
+
+  const clearPressTimer = () => {
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+  };
+
+  const handlePressStart = () => {
+    longPressedRef.current = false;
+    touchMovedRef.current = false;
+    clearPressTimer();
+    pressTimerRef.current = window.setTimeout(() => {
+      longPressedRef.current = true;
+      setQuickPreviewOpen(true);
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePressEnd = () => {
+    clearPressTimer();
+  };
+
+  const handleCardClick = () => {
+    if (longPressedRef.current) {
+      longPressedRef.current = false;
+      return;
+    }
+    if (onOpenAppDetail) {
+      onOpenAppDetail(app);
+    } else {
+      onAutoPlay(app);
+    }
+  };
 
   return (
-    <article className="surface-card rounded-2xl p-4 flex flex-col justify-between gap-4">
-      <div className="space-y-3">
-        {app.pinned && (
-          <p className="text-[11px] font-semibold text-[#0284c7] tracking-wide uppercase">
-            {featuredLabel}
-          </p>
-        )}
-
-        <div className="flex items-start gap-3.5">
-          <AppLogo
-            name={app.name}
-            logoUrl={app.logoUrl}
-            logoGradient={app.logoGradient}
-            size="lg"
-            onClick={() =>
-              onZoomLogo({
-                name: app.name,
-                logoUrl: app.logoUrl,
-                logoGradient: app.logoGradient,
-                subtitle: `LCC: ${app.channelHandle}`,
-              })
-            }
-          />
-          <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-base text-[#0f172a] leading-snug line-clamp-1">
-              {onOpenAppDetail ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenAppDetail(app)}
-                  className="text-left hover:text-[#0266b8] hover:underline cursor-pointer truncate max-w-full block"
-                >
-                  {app.name}
-                </button>
+    <>
+      <article
+        onClick={handleCardClick}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setQuickPreviewOpen(true);
+        }}
+        onTouchStart={handlePressStart}
+        onTouchEnd={handlePressEnd}
+        onTouchCancel={handlePressEnd}
+        onTouchMove={() => {
+          touchMovedRef.current = true;
+          clearPressTimer();
+        }}
+        onMouseDown={(e) => {
+          if (e.button === 0) handlePressStart();
+        }}
+        onMouseUp={handlePressEnd}
+        onMouseLeave={handlePressEnd}
+        className="surface-card rounded-2xl p-4 flex flex-col justify-between gap-4 cursor-pointer select-none hover:border-slate-300 transition-all active:scale-[0.99]"
+      >
+        <div className="space-y-2.5">
+          {(app.pinned || visibility !== 'public') && (
+            <div className="flex items-center justify-between gap-2">
+              {app.pinned ? (
+                <p className="text-[11px] font-semibold text-[#0284c7] tracking-wide uppercase">
+                  {featuredLabel}
+                </p>
               ) : (
-                app.name
+                <span />
               )}
-            </h3>
+              {visibility !== 'public' && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                    visibility === 'private'
+                      ? 'bg-slate-100 border-slate-300 text-slate-700'
+                      : 'bg-sky-50 border-sky-200 text-[#0266b8]'
+                  }`}
+                >
+                  {visibility === 'private' ? (
+                    <Lock className="h-2.5 w-2.5" />
+                  ) : (
+                    <Users className="h-2.5 w-2.5" />
+                  )}
+                  {visibility === 'private' ? 'Private' : 'Supporters'}
+                </span>
+              )}
+            </div>
+          )}
 
-            {/* Clickable LCC studio license tag — opens quick popup with copy & View Channel */}
-            <button
-              type="button"
-              onClick={() => {
-                if (channel && onOpenLccPopup) {
-                  onOpenLccPopup(channel);
-                } else {
-                  onOpenChannel(app.channelId);
-                }
-              }}
-              className="mt-0.5 inline-flex items-center gap-[0.35em] text-xs font-semibold text-[#0284c7] hover:underline cursor-pointer max-w-full"
+          {/* Clean Play Store–style Header: Large Logo + Large Bold Name + LCC Handle ONLY */}
+          <div className="flex items-center gap-3.5">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="shrink-0"
             >
-              <span className="truncate font-sans">LCC: {app.channelHandle}</span>
-              <ChannelBadges
-                badge={badge}
-                monetized={isMonetized}
-                officialDtc={isOfficialCompanyDtcChannel(channel)}
+              <AppLogo
+                name={app.name}
+                logoUrl={app.logoUrl}
+                logoGradient={app.logoGradient}
+                size="lg"
+                className="h-[68px] w-[68px] rounded-[18px]"
+                onClick={() =>
+                  onZoomLogo({
+                    name: app.name,
+                    logoUrl: app.logoUrl,
+                    logoGradient: app.logoGradient,
+                    subtitle: `LCC: ${app.channelHandle}`,
+                  })
+                }
               />
-            </button>
+            </div>
 
-            <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600 mt-1 tabular-nums">
-              <span>{app.category}</span>
-              {showCounts && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatCompact(app.autoPlays)} plays</span>
-                </>
-              )}
+            <div className="min-w-0 flex-1 flex flex-col justify-center gap-1">
+              <h3 className="font-bold text-[18px] text-[#0f172a] leading-tight line-clamp-1">
+                {app.name}
+              </h3>
+
+              {/* Clickable LCC studio handle with inline badges */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (channel && onOpenLccPopup) {
+                    onOpenLccPopup(channel);
+                  } else {
+                    onOpenChannel(app.channelId);
+                  }
+                }}
+                className="inline-flex items-center gap-[0.35em] text-[13px] font-semibold text-[#0284c7] hover:underline cursor-pointer max-w-full w-fit"
+              >
+                <span className="truncate font-sans">LCC: {app.channelHandle}</span>
+                <ChannelBadges
+                  badge={badge}
+                  monetized={isMonetized}
+                  officialDtc={isOfficialCompanyDtcChannel(channel)}
+                />
+              </button>
             </div>
           </div>
         </div>
 
-        <p className="text-sm text-slate-700 leading-relaxed line-clamp-2">{app.description}</p>
-      </div>
-
-      {/* Sleek, symmetrical tactile pill action row */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onAutoPlay(app)}
-          className="autoplay-btn flex-1 min-w-0 h-[42px] px-4 rounded-full font-semibold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all active:scale-95"
+        {/* Clean Bottom Action Row: Left = Share & Save/Star, Right = Auto Play */}
+        <div
+          className="flex items-center justify-between gap-2.5 pt-0.5"
+          onClick={(e) => e.stopPropagation()}
         >
-          <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-          <span className="truncate">{autoPlayLabel}</span>
-        </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onShare(app)}
+              aria-label="Share app link"
+              className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn inline-flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
 
-        {/* Save & Star icon */}
-        <button
-          type="button"
-          onClick={() => onToggleSave(app.id)}
-          aria-label={isSaved ? 'Remove from Saved' : 'Save & Star App'}
-          className={`relative h-[42px] w-[42px] shrink-0 rounded-full inline-flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
-            isSaved
-              ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-600/70 text-white shadow-[0_4px_12px_-2px_rgba(245,158,11,0.45)]'
-              : 'secondary-btn'
-          }`}
-        >
-          <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current opacity-35' : ''}`} />
-          <Star className={`h-2.5 w-2.5 absolute ${isSaved ? 'fill-current' : ''}`} />
-        </button>
+            <button
+              type="button"
+              onClick={() => onToggleSave(app.id)}
+              aria-label={isSaved ? 'Remove from Saved' : 'Save & Star App'}
+              className={`relative h-[42px] w-[42px] shrink-0 rounded-full inline-flex items-center justify-center border shadow-sm transition-all active:scale-95 cursor-pointer ${
+                isSaved
+                  ? 'bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 border-amber-600/70 text-white shadow-[0_4px_12px_-2px_rgba(245,158,11,0.45)]'
+                  : 'secondary-btn'
+              }`}
+            >
+              <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current opacity-35' : ''}`} />
+              <Star className={`h-2.5 w-2.5 absolute ${isSaved ? 'fill-current' : ''}`} />
+            </button>
+          </div>
 
-        {/* Share App Link */}
-        <button
-          type="button"
-          onClick={() => onShare(app)}
-          aria-label="Share app link"
-          className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn inline-flex items-center justify-center cursor-pointer"
-        >
-          <Share2 className="h-4 w-4" />
-        </button>
-
-        {/* Report App — hidden on protected Official Channel apps */}
-        {!isOfficial && (
           <button
             type="button"
-            onClick={() => onReport(app)}
-            aria-label="Report app"
-            className="h-[42px] w-[42px] shrink-0 rounded-full secondary-btn inline-flex items-center justify-center text-slate-700 hover:text-red-600 cursor-pointer"
+            onClick={() => onAutoPlay(app)}
+            className="autoplay-btn min-w-[138px] sm:min-w-[148px] h-[42px] px-5 rounded-full font-semibold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-all active:scale-95"
           >
-            <Flag className="h-4 w-4" />
+            <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+            <span className="truncate">{autoPlayLabel}</span>
           </button>
-        )}
-      </div>
-    </article>
+        </div>
+      </article>
+
+      {/* Long-Press Quick Preview Bottom Sheet (shows description, visibility & quick actions) */}
+      {quickPreviewOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${app.name}`}
+          onClick={() => setQuickPreviewOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up pb-safe"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <AppLogo
+                  name={app.name}
+                  logoUrl={app.logoUrl}
+                  logoGradient={app.logoGradient}
+                  size="md"
+                  className="rounded-2xl shrink-0"
+                />
+                <div className="min-w-0">
+                  <h3 className="font-bold text-base text-[#0f172a] leading-snug truncate">
+                    {app.name}
+                  </h3>
+                  <p className="font-sans text-xs font-semibold text-[#0284c7] truncate">
+                    LCC: {app.channelHandle}
+                  </p>
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 capitalize">
+                    <Globe className="h-3 w-3 shrink-0" />
+                    {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {visibility}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickPreviewOpen(false)}
+                aria-label="Close preview"
+                className="p-1.5 rounded-full text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 leading-relaxed max-h-40 overflow-y-auto thin-scrollbar">
+              {app.description}
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {onOpenAppDetail && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickPreviewOpen(false);
+                    onOpenAppDetail(app);
+                  }}
+                  className="secondary-btn h-[46px] px-4 rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  Open Details
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickPreviewOpen(false);
+                  onAutoPlay(app);
+                }}
+                className={`autoplay-btn h-[46px] px-4 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  onOpenAppDetail ? '' : 'col-span-2'
+                }`}
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                {autoPlayLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

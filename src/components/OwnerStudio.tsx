@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Pin,
   PlusCircle,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -24,6 +25,7 @@ import {
   Trash2,
   UserMinus,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -147,6 +149,7 @@ export function OwnerStudio({
   const [inboxTab, setInboxTab] = useState<InboxSubTab>('appeals');
   const [badgeFilter, setBadgeFilter] = useState<'all' | BadgeStageNumber>('all');
   const [previewAppId, setPreviewAppId] = useState<string | null>(null);
+  const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [demonetizeTarget, setDemonetizeTarget] = useState<Channel | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Channel | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -410,7 +413,134 @@ export function OwnerStudio({
         </div>
       </div>
 
-      {/* 1. Review & Approve Apps + Preview Live URL + Pin Featured Spotlight */}
+      {/* Full-Screen Interactive App Preview Modal for Owner Review */}
+      {(() => {
+        const previewApp = previewAppId ? apps.find((a) => a.id === previewAppId) : null;
+        if (!previewApp) return null;
+        const previewCh = channels.find((c) => c.id === previewApp.channelId);
+        return (
+          <div
+            className="fixed inset-0 z-[80] h-[100dvh] w-full flex flex-col bg-white"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Full-screen preview of ${previewApp.name}`}
+          >
+            <header
+              className="flex items-center justify-between gap-2 px-3 pb-2.5 bg-white border-b border-slate-200 shrink-0"
+              style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewAppId(null)}
+                  aria-label="Back to Owner Studio"
+                  className="p-2 -ml-1 rounded-full text-[#0f172a] hover:bg-slate-100 active:scale-95 transition-all cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
+                </button>
+                <AppLogo
+                  name={previewApp.name}
+                  logoUrl={previewApp.logoUrl}
+                  logoGradient={previewApp.logoGradient}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <h2 className="font-bold text-sm text-[#0f172a] leading-tight truncate">
+                    {previewApp.name}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 font-sans truncate">
+                    {previewApp.channelHandle} · {previewApp.status}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewReloadKey((k) => k + 1)}
+                  aria-label="Reload preview"
+                  className="p-2 rounded-full text-[#0f172a] hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </button>
+                <a
+                  href={previewApp.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open in new tab"
+                  className="p-2 rounded-full text-[#0266b8] hover:bg-sky-50 active:scale-95 transition-all"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAppId(null)}
+                  aria-label="Close preview"
+                  className="p-2 rounded-full text-red-600 hover:bg-red-50 active:scale-95 transition-all cursor-pointer"
+                >
+                  <X className="h-5 w-5" strokeWidth={2.3} />
+                </button>
+              </div>
+            </header>
+
+            <div className="relative flex-1 w-full bg-white overflow-hidden">
+              <iframe
+                key={`${previewApp.id}-${previewReloadKey}`}
+                src={previewApp.url}
+                title={`Full-screen preview ${previewApp.name}`}
+                className="w-full h-full border-0"
+                allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+              />
+            </div>
+
+            {!previewCh?.isOfficial && (
+              <footer
+                className="flex items-center justify-between gap-2 px-3 pt-2.5 bg-white border-t border-slate-200 shrink-0"
+                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 10px)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPreviewAppId(null)}
+                  className="secondary-btn h-[44px] px-4 rounded-full text-xs font-semibold cursor-pointer"
+                >
+                  Back
+                </button>
+                <div className="flex items-center gap-2">
+                  {previewApp.status !== 'rejected' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onRejectApp(previewApp);
+                        setPreviewAppId(null);
+                      }}
+                      className="h-[44px] px-4 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 border border-amber-600/60 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Reject
+                    </button>
+                  )}
+                  {previewApp.status !== 'approved' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onApproveApp(previewApp);
+                        setPreviewAppId(null);
+                      }}
+                      className="emerald-btn h-[44px] px-5 rounded-full font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Approve
+                    </button>
+                  )}
+                </div>
+              </footer>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* 1. Review & Approve Apps + Full-Screen Live Preview + Pin Featured Spotlight */}
       {tab === 'apps' && (
         <div className="space-y-3">
           {apps.length === 0 ? (
@@ -419,7 +549,8 @@ export function OwnerStudio({
             </div>
           ) : (
             apps.map((app) => {
-              const isPreviewing = previewAppId === app.id;
+              const appChannel = channels.find((c) => c.id === app.channelId);
+              const isOfficialApp = Boolean(appChannel?.isOfficial);
               return (
                 <article key={app.id} className="surface-card rounded-2xl p-4 space-y-3">
                   <div className="flex items-start gap-3">
@@ -439,10 +570,16 @@ export function OwnerStudio({
                             Pinned Spotlight
                           </span>
                         )}
+                        {isOfficialApp && (
+                          <span className="text-[11px] font-bold text-emerald-700">
+                            Official · Auto-Approved
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 capitalize">
                         {app.category} · {app.channelHandle} ·{' '}
-                        <strong className="capitalize text-[#0f172a]">{app.status}</strong>
+                        <strong className="text-[#0f172a]">{app.status}</strong> ·{' '}
+                        {app.visibility || 'public'}
                       </p>
                       <p className="font-sans text-[11px] text-[#0284c7] truncate mt-0.5">
                         {app.url}
@@ -451,39 +588,20 @@ export function OwnerStudio({
                     </div>
                   </div>
 
-                  {isPreviewing && (
-                    <div className="rounded-xl overflow-hidden border border-slate-300 bg-white">
-                      <div className="flex items-center justify-between px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs">
-                        <span className="font-sans text-slate-600 truncate">{app.url}</span>
-                        <a
-                          href={app.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[#0284c7] font-semibold flex items-center gap-1 shrink-0"
-                        >
-                          New Tab <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      </div>
-                      <iframe
-                        src={app.url}
-                        title={`Preview ${app.name}`}
-                        className="w-full h-64 border-0"
-                        sandbox="allow-scripts allow-same-origin allow-forms"
-                      />
-                    </div>
-                  )}
-
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setPreviewAppId(isPreviewing ? null : app.id)}
+                      onClick={() => {
+                        setPreviewReloadKey((k) => k + 1);
+                        setPreviewAppId(app.id);
+                      }}
                       className="min-h-[42px] px-4 rounded-full secondary-btn text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Eye className="h-4 w-4" />
-                      {isPreviewing ? 'Hide Preview' : 'Preview URL'}
+                      Preview Full Screen
                     </button>
 
-                    {app.status !== 'approved' && (
+                    {!isOfficialApp && app.status !== 'approved' && (
                       <button
                         type="button"
                         onClick={() => void onApproveApp(app)}

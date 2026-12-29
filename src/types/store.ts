@@ -1,5 +1,6 @@
 export type AppCategory = 'Tools' | 'Utility' | 'Productivity' | 'Games';
 export type AppStatus = 'pending' | 'approved' | 'rejected';
+export type AppVisibility = 'public' | 'supporters' | 'private';
 export type LanguageCode =
   | 'en'
   | 'bn'
@@ -89,6 +90,7 @@ export interface StoreApp {
   channelName: string;
   channelHandle: string;
   status: AppStatus;
+  visibility?: AppVisibility;
   pinned?: boolean;
   isPaid?: boolean;
   ratings?: Record<string, number>;
@@ -214,6 +216,7 @@ export interface NewAppInput {
   category: AppCategory;
   description: string;
   isPaid?: boolean;
+  visibility?: AppVisibility;
   channelId: string;
   channelName: string;
   channelHandle: string;
@@ -419,4 +422,27 @@ export function checkReservedBrandName(input: string): boolean {
 
 export function containsReservedBrandTerm(value: string): boolean {
   return checkReservedBrandName(value);
+}
+
+/**
+ * Checks whether a published app is visible to the current viewer based on its visibility setting:
+ * - 'public' (or undefined): everyone
+ * - 'supporters': channel owner, Owner Studio, or users who support the channel
+ * - 'private': strictly channel owner (and Owner Studio)
+ */
+export function isAppVisibleToViewer(
+  app: StoreApp,
+  channel: Channel | undefined,
+  viewerUserId: string,
+  viewerChannelId: string | null | undefined,
+  isOwnerUnlocked = false
+): boolean {
+  if (isOwnerUnlocked) return true;
+  if (viewerChannelId && app.channelId === viewerChannelId) return true;
+  const vis: AppVisibility = app.visibility || 'public';
+  if (vis === 'public') return true;
+  if (vis === 'private') return false;
+  // 'supporters'
+  if (!viewerUserId || !channel) return false;
+  return Boolean(channel.supportedBy?.includes(viewerUserId));
 }

@@ -15,6 +15,7 @@ import { APPEALS_EMAIL, SUPPORT_GMAIL } from '../lib/firebase';
 import {
   AppReport,
   Channel,
+  isAppVisibleToViewer,
   isOfficialCompanyDtcChannel,
   NovexaAccount,
   StoreApp,
@@ -32,7 +33,11 @@ export function SearchOverlay({
   channels,
   onAutoPlay,
   onOpenChannel,
+  onOpenAppDetail,
   onOpenLccPopup,
+  viewerUserId = '',
+  viewerChannelId = null,
+  isOwnerUnlocked = false,
   placeholder,
 }: {
   open: boolean;
@@ -41,7 +46,11 @@ export function SearchOverlay({
   channels: Channel[];
   onAutoPlay: (app: StoreApp) => void;
   onOpenChannel: (channelId: string) => void;
+  onOpenAppDetail?: (app: StoreApp) => void;
   onOpenLccPopup?: (channel: Channel) => void;
+  viewerUserId?: string;
+  viewerChannelId?: string | null;
+  isOwnerUnlocked?: boolean;
   placeholder: string;
 }) {
   const [query, setQuery] = useState('');
@@ -52,8 +61,13 @@ export function SearchOverlay({
   );
 
   const approvedApps = useMemo(
-    () => apps.filter((a) => a.status === 'approved' && !suspendedIds.has(a.channelId)),
-    [apps, suspendedIds]
+    () =>
+      apps.filter((a) => {
+        if (a.status !== 'approved' || suspendedIds.has(a.channelId)) return false;
+        const ch = channels.find((c) => c.id === a.channelId);
+        return isAppVisibleToViewer(a, ch, viewerUserId, viewerChannelId, isOwnerUnlocked);
+      }),
+    [apps, channels, suspendedIds, viewerUserId, viewerChannelId, isOwnerUnlocked]
   );
 
   const visibleChannels = useMemo(() => channels.filter((c) => !c.suspended), [channels]);
@@ -187,7 +201,20 @@ export function SearchOverlay({
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm text-[#0f172a] truncate">{app.name}</p>
+                        {onOpenAppDetail ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenAppDetail(app);
+                            }}
+                            className="font-semibold text-sm text-[#0f172a] hover:text-[#0266b8] hover:underline truncate block text-left max-w-full cursor-pointer"
+                          >
+                            {app.name}
+                          </button>
+                        ) : (
+                          <p className="font-semibold text-sm text-[#0f172a] truncate">{app.name}</p>
+                        )}
                         <div className="flex items-center gap-1 text-xs text-slate-500 truncate">
                           <button
                             type="button"

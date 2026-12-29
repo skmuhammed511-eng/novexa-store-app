@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Globe,
   ImagePlus,
   LayoutDashboard,
   Lock,
@@ -36,6 +37,7 @@ import { isSafeHttpUrl, normalizeExternalUrl, novexStoreService } from '../servi
 import {
   APP_CATEGORIES,
   AppCategory,
+  AppVisibility,
   areAllGuidelinesClean,
   areAllGuidelinesViolated,
   Channel,
@@ -65,7 +67,13 @@ interface CreatorStudioProps {
   onPublishApp: (input: NewAppInput, options?: { initialStatus?: 'pending' | 'approved' }) => Promise<void>;
   onUpdateApp?: (
     appId: string,
-    patch: { name: string; description: string; logoUrl: string; isPaid?: boolean }
+    patch: {
+      name: string;
+      description: string;
+      logoUrl: string;
+      isPaid?: boolean;
+      visibility?: AppVisibility;
+    }
   ) => Promise<void>;
   isOfficialStudio?: boolean;
   isOwnerAuthenticated?: boolean;
@@ -114,6 +122,7 @@ export function CreatorStudio({
   const [category, setCategory] = useState<AppCategory>('Tools');
   const [description, setDescription] = useState('');
   const [isPaid, setIsPaid] = useState(false);
+  const [visibility, setVisibility] = useState<AppVisibility>('public');
   const [submitting, setSubmitting] = useState(false);
 
   // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description)
@@ -124,12 +133,13 @@ export function CreatorStudio({
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Edit Published App modal state (Logo, Name, Description, Pricing — URL permanently locked)
+  // Edit Published App modal state (Logo, Name, Description, Pricing, Visibility — URL permanently locked)
   const [editingApp, setEditingApp] = useState<StoreApp | null>(null);
   const [editAppName, setEditAppName] = useState('');
   const [editAppDesc, setEditAppDesc] = useState('');
   const [editAppLogo, setEditAppLogo] = useState('');
   const [editAppIsPaid, setEditAppIsPaid] = useState(false);
+  const [editAppVisibility, setEditAppVisibility] = useState<AppVisibility>('public');
   const [editAppError, setEditAppError] = useState('');
   const [savingAppEdit, setSavingAppEdit] = useState(false);
 
@@ -249,6 +259,7 @@ export function CreatorStudio({
     setEditAppDesc(app.description);
     setEditAppLogo(app.logoUrl || '');
     setEditAppIsPaid(Boolean(app.isPaid));
+    setEditAppVisibility(app.visibility || 'public');
     setEditAppError('');
   };
 
@@ -278,6 +289,7 @@ export function CreatorStudio({
         description: editAppDesc.trim(),
         logoUrl: editAppLogo.trim(),
         isPaid: editAppIsPaid,
+        visibility: editAppVisibility,
       });
       setEditingApp(null);
     } catch {
@@ -324,6 +336,7 @@ export function CreatorStudio({
           category,
           description,
           isPaid,
+          visibility,
           channelId: channel.id,
           channelName: channel.name,
           channelHandle: channel.handle,
@@ -335,6 +348,7 @@ export function CreatorStudio({
       setLogoUrl('');
       setDescription('');
       setIsPaid(false);
+      setVisibility('public');
       onToast(
         status === 'approved'
           ? 'Published live on Novexa Store!'
@@ -504,6 +518,40 @@ export function CreatorStudio({
                     Paid
                   </button>
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Visibility</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'public', label: 'Public', Icon: Globe },
+                      { id: 'supporters', label: 'Supporters', Icon: Users },
+                      { id: 'private', label: 'Private', Icon: Lock },
+                    ] as const
+                  ).map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setEditAppVisibility(id)}
+                      className={`min-h-[42px] px-2 rounded-full text-[11px] sm:text-xs font-bold border-[1.5px] inline-flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-95 ${
+                        editAppVisibility === id
+                          ? 'bg-[#0266b8] border-[#014f8f] text-white'
+                          : 'secondary-btn'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  {editAppVisibility === 'public'
+                    ? 'Visible to everyone in Novexa Store.'
+                    : editAppVisibility === 'supporters'
+                      ? 'Visible only to users who support your channel.'
+                      : 'Only you can open this app. Your own plays and usage time do not count toward monetization.'}
+                </p>
               </div>
 
               <div className="space-y-1">
@@ -842,8 +890,8 @@ export function CreatorStudio({
                     />
                     <div className="min-w-0">
                       <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        {app.category} · {app.isPaid ? 'Paid' : 'Free'}
+                      <p className="text-xs text-slate-600 tabular-nums capitalize">
+                        {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {app.visibility || 'public'}
                       </p>
                     </div>
                   </div>
@@ -1063,6 +1111,40 @@ export function CreatorStudio({
                 Paid
               </button>
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700">Visibility</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'public', label: 'Public', Icon: Globe },
+                  { id: 'supporters', label: 'Supporters', Icon: Users },
+                  { id: 'private', label: 'Private', Icon: Lock },
+                ] as const
+              ).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setVisibility(id)}
+                  className={`min-h-[42px] px-2 rounded-full text-[11px] sm:text-xs font-bold border-[1.5px] inline-flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-95 ${
+                    visibility === id
+                      ? 'bg-[#0266b8] border-[#014f8f] text-white'
+                      : 'secondary-btn'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500 leading-snug">
+              {visibility === 'public'
+                ? 'Visible to everyone in Novexa Store.'
+                : visibility === 'supporters'
+                  ? 'Visible only to users who support your channel.'
+                  : 'Only you can open this app. Your own plays and usage time do not count toward monetization.'}
+            </p>
           </div>
 
           <textarea
