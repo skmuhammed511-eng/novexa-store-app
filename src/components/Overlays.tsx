@@ -14,7 +14,6 @@ import { getHighestBadge } from '../data/badges';
 import { APPEALS_EMAIL, SUPPORT_GMAIL } from '../lib/firebase';
 import {
   AppReport,
-  areAllGuidelinesClean,
   Channel,
   isOfficialCompanyDtcChannel,
   NovexaAccount,
@@ -124,7 +123,7 @@ export function SearchOverlay({
               <div className="space-y-2">
                 {matchedChannels.map((ch) => {
                   const badge = getHighestBadge(ch.supporters);
-                  const isMonetized = Boolean(ch.monetized && areAllGuidelinesClean(ch.guidelines));
+                  const isMonetized = Boolean(ch.monetized);
                   return (
                     <button
                       key={ch.id}

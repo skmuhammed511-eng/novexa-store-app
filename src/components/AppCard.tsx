@@ -1,7 +1,6 @@
 import { Bookmark, Flag, Play, Share2, Star } from 'lucide-react';
 import { getHighestBadge } from '../data/badges';
 import {
-  areAllGuidelinesClean,
   Channel,
   isOfficialCompanyDtcChannel,
   StoreApp,
@@ -45,7 +44,7 @@ export function AppCard({
 }: AppCardProps) {
   const badge = channel ? getHighestBadge(channel.supporters) : null;
   const isOfficial = Boolean(channel?.isOfficial);
-  const isMonetized = Boolean(channel && channel.monetized && areAllGuidelinesClean(channel.guidelines));
+  const isMonetized = Boolean(channel?.monetized);
   // Privacy rule: Hide play/view counts on public cards BY DEFAULT unless creator enables it
   const showCounts = Boolean(channel?.showPublicCounts);
 

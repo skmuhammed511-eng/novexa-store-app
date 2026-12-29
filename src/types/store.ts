@@ -99,6 +99,16 @@ export interface StoreApp {
   rejectionReason?: string;
 }
 
+export interface ChannelJoiner {
+  uid: string;
+  displayName: string;
+  avatarUrl?: string;
+  avatarGradient?: string;
+  channelId?: string;
+  channelHandle?: string;
+  joinedAt: string;
+}
+
 export interface Channel {
   id: string;
   ownerUserId: string;
@@ -116,6 +126,8 @@ export interface Channel {
   joinDate: string;
   supporters: number;
   supportedBy: string[];
+  joiners?: ChannelJoiner[];
+  joinedBy?: string[];
   totalViews: number;
   totalAutoPlays: number;
   totalUsageSeconds: number;

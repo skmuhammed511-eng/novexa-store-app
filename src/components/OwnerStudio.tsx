@@ -41,7 +41,7 @@ import {
   APP_CATEGORIES,
   AppCategory,
   AppReport,
-  areAllGuidelinesClean,
+  areAllGuidelinesViolated,
   CHANNEL_CATEGORIES,
   Channel,
   ChannelAppeal,
@@ -79,6 +79,7 @@ interface OwnerStudioProps {
   onDeleteApp: (appId: string) => Promise<void>;
   onPinFeaturedApp: (app: StoreApp) => Promise<void>;
   onUpdateGuideline: (channel: Channel, key: GuidelineKey, value: GuidelineState) => Promise<void>;
+  onDemonetizeChannel: (channelId: string) => Promise<void>;
   onRestoreChannel: (channelId: string, appealId?: string) => Promise<void>;
   onDeleteChannelPermanently: (channelId: string, appealId?: string) => Promise<void>;
   onResolveReport: (reportId: string) => Promise<void>;
@@ -109,6 +110,7 @@ export function OwnerStudio({
   onDeleteApp,
   onPinFeaturedApp,
   onUpdateGuideline,
+  onDemonetizeChannel,
   onRestoreChannel,
   onDeleteChannelPermanently,
   onResolveReport,
@@ -124,6 +126,9 @@ export function OwnerStudio({
   const [inboxTab, setInboxTab] = useState<InboxSubTab>('appeals');
   const [badgeFilter, setBadgeFilter] = useState<'all' | BadgeStageNumber>('all');
   const [previewAppId, setPreviewAppId] = useState<string | null>(null);
+  const [demonetizeTarget, setDemonetizeTarget] = useState<Channel | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Channel | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   // Official channel form
   const [offName, setOffName] = useState('');
@@ -775,7 +780,9 @@ export function OwnerStudio({
           ) : (
             channels.map((ch) => {
               const badge = getHighestBadge(ch.supporters);
-              const isMonetized = Boolean(ch.monetized && areAllGuidelinesClean(ch.guidelines));
+              const isMonetized = Boolean(ch.monetized);
+              const allFiveViolated = areAllGuidelinesViolated(ch.guidelines);
+              const canShowDemonetize = !ch.isOfficial && isMonetized && allFiveViolated;
               return (
                 <section key={ch.id} className="surface-card rounded-2xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -821,6 +828,15 @@ export function OwnerStudio({
                         </button>
                       ) : (
                         <>
+                          {canShowDemonetize && (
+                            <button
+                              type="button"
+                              onClick={() => setDemonetizeTarget(ch)}
+                              className="bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 border border-amber-700/60 text-white shadow-sm min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <AlertOctagon className="h-3.5 w-3.5" /> Demonetize
+                            </button>
+                          )}
                           {ch.suspended && (
                             <button
                               type="button"
@@ -832,7 +848,7 @@ export function OwnerStudio({
                           )}
                           <button
                             type="button"
-                            onClick={() => void onDeleteChannelPermanently(ch.id)}
+                            onClick={() => setDeleteTarget(ch)}
                             className="danger-btn min-h-[42px] px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" /> Delete Permanently
@@ -887,6 +903,104 @@ export function OwnerStudio({
                 </section>
               );
             })
+          )}
+
+          {/* Conditional Demonetize Confirmation Modal */}
+          {demonetizeTarget && (
+            <div
+              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Confirm Demonetization"
+              onClick={() => setDemonetizeTarget(null)}
+            >
+              <div
+                className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-base text-[#0f172a]">Demonetize this channel?</h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Demonetize this channel? This will remove the monetization badge, Join button,
+                    and Joiners tab for <strong>{demonetizeTarget.name}</strong>.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDemonetizeTarget(null)}
+                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmBusy}
+                    onClick={async () => {
+                      setConfirmBusy(true);
+                      try {
+                        await onDemonetizeChannel(demonetizeTarget.id);
+                        setDemonetizeTarget(null);
+                      } finally {
+                        setConfirmBusy(false);
+                      }
+                    }}
+                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {confirmBusy ? 'Removing...' : 'Demonetize'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Delete Channel Confirmation Modal */}
+          {deleteTarget && (
+            <div
+              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Confirm Permanent Channel Deletion"
+              onClick={() => setDeleteTarget(null)}
+            >
+              <div
+                className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-base text-[#0f172a]">Delete channel permanently?</h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    This permanently deletes <strong>{deleteTarget.name}</strong> (
+                    {deleteTarget.handle}) and its published apps. This action cannot be undone.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(null)}
+                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmBusy}
+                    onClick={async () => {
+                      setConfirmBusy(true);
+                      try {
+                        await onDeleteChannelPermanently(deleteTarget.id);
+                        setDeleteTarget(null);
+                      } finally {
+                        setConfirmBusy(false);
+                      }
+                    }}
+                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {confirmBusy ? 'Deleting...' : 'Delete'}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       )}

@@ -48,10 +48,10 @@ import {
 import {
   AppCategory,
   AppReport,
-  areAllGuidelinesClean,
   BottomTab,
   Channel,
   ChannelAppeal,
+  ChannelJoiner,
   GuidelineKey,
   GuidelineState,
   isOfficialCompanyDtcChannel,
@@ -573,6 +573,29 @@ export default function App() {
     }
   };
 
+  const handleToggleJoin = async (channel: Channel) => {
+    if (!activeAccount) {
+      setAuthOpen(true);
+      showToast('Please sign in to join this channel.');
+      return;
+    }
+    try {
+      const joiner: ChannelJoiner = {
+        uid: activeAccount.id,
+        displayName: activeAccount.name,
+        avatarUrl: activeAccount.avatarUrl || '',
+        avatarGradient: activeAccount.avatarGradient,
+        channelId: userChannel?.id,
+        channelHandle: userChannel?.handle,
+        joinedAt: new Date().toISOString(),
+      };
+      const joined = await novexStoreService.toggleChannelJoin(channel, joiner);
+      showToast(joined ? `Joined ${channel.name}!` : 'Left channel');
+    } catch {
+      showToast('Could not update membership.');
+    }
+  };
+
   const handleRecordUsageSeconds = useCallback((app: StoreApp, seconds: number) => {
     void novexStoreService.addUsageSeconds(app, seconds).catch(() => {
       // Non-blocking usage flush
@@ -638,6 +661,25 @@ export default function App() {
       showToast('Novexa Partner Program activated!');
     } catch {
       showToast('Could not activate monetization.');
+      throw new Error('Activation failed');
+    }
+  };
+
+  const handleResetMonetizationTest = async (channelId: string) => {
+    try {
+      await novexStoreService.resetChannelMonetizationTest(channelId);
+      showToast('Monetization reset to unmonetized for testing.');
+    } catch {
+      showToast('Could not reset monetization.');
+    }
+  };
+
+  const handleDemonetizeChannel = async (channelId: string) => {
+    try {
+      await novexStoreService.demonetizeChannel(channelId);
+      showToast('Channel demonetized.');
+    } catch {
+      showToast('Could not demonetize channel.');
     }
   };
 
@@ -953,7 +995,7 @@ export default function App() {
             {(() => {
               const ch = channels.find((c) => c.id === deepLinkApp.channelId);
               const badge = ch ? getHighestBadge(ch.supporters) : null;
-              const isMonetized = Boolean(ch && ch.monetized && areAllGuidelinesClean(ch.guidelines));
+              const isMonetized = Boolean(ch?.monetized);
               const isSaved = savedAppIds.includes(deepLinkApp.id);
               return (
                 <article className="surface-card rounded-2xl p-6 space-y-5">
@@ -1070,6 +1112,8 @@ export default function App() {
             )}
             onBack={handleBackToStore}
             onToggleSupport={(ch) => void handleToggleSupport(ch)}
+            onToggleJoin={(ch) => void handleToggleJoin(ch)}
+            onOpenChannel={openChannelPage}
             onOpenStudio={(tab = 'dashboard') => {
               if (ownerUnlocked && activeChannel.isOfficial) {
                 setOwnerSelectedChannelId(activeChannel.id);
@@ -1138,6 +1182,7 @@ export default function App() {
             onUpdateChannelLogo={handleUpdateChannelLogo}
             onUpdateChannelDetails={handleUpdateChannelDetails}
             onActivatePartner={handleActivatePartner}
+            onResetMonetizationTest={handleResetMonetizationTest}
             onSubmitAppeal={handleSubmitAppeal}
             onToast={showToast}
           />
@@ -1166,6 +1211,7 @@ export default function App() {
             onDeleteApp={handleDeleteApp}
             onPinFeaturedApp={handlePinFeaturedApp}
             onUpdateGuideline={handleUpdateGuideline}
+            onDemonetizeChannel={handleDemonetizeChannel}
             onRestoreChannel={handleRestoreChannel}
             onDeleteChannelPermanently={handleDeleteChannelPermanently}
             onResolveReport={handleResolveReport}

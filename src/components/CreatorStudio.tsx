@@ -34,6 +34,7 @@ import {
   APP_CATEGORIES,
   AppCategory,
   areAllGuidelinesClean,
+  areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
   checkReservedBrandName,
@@ -47,6 +48,7 @@ import { AppLogo } from './AppLogo';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
 import { StudioInitialTab } from './ChannelPage';
 import { ImageCropperModal } from './ImageCropperModal';
+import { MonetizationFlowModal } from './MonetizationFlowModal';
 
 interface CreatorStudioProps {
   t: Translations;
@@ -66,6 +68,7 @@ interface CreatorStudioProps {
     patch: { name: string; description: string; logoUrl: string }
   ) => Promise<void>;
   onActivatePartner: (channelId: string) => Promise<void>;
+  onResetMonetizationTest?: (channelId: string) => Promise<void>;
   onSubmitAppeal: (
     input: Omit<ChannelAppeal, 'id' | 'status' | 'createdAt'>
   ) => Promise<void>;
@@ -88,6 +91,7 @@ export function CreatorStudio({
   onTogglePublicCounts,
   onUpdateChannelDetails,
   onActivatePartner,
+  onResetMonetizationTest,
   onSubmitAppeal,
   onToast,
 }: CreatorStudioProps) {
@@ -121,6 +125,11 @@ export function CreatorStudio({
     file: File;
     target: 'app-logo' | 'channel-logo';
   } | null>(null);
+
+  // Interactive 2-step Monetization Flow + Owner DTC Reset confirmation modal
+  const [monetizeFlowOpen, setMonetizeFlowOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resettingTest, setResettingTest] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -192,7 +201,9 @@ export function CreatorStudio({
   const highestBadge = getHighestBadge(channel.supporters);
   const isCompanyDtc = isOfficialCompanyDtcChannel(channel);
   const allGuidelinesClean = isCompanyDtc ? true : areAllGuidelinesClean(channel.guidelines);
-  const isMonetized = Boolean(channel.monetized && allGuidelinesClean);
+  const allGuidelinesViolated = isCompanyDtc ? false : areAllGuidelinesViolated(channel.guidelines);
+  // IMPORTANT: Reflect persisted monetization state directly — never silently auto-demonetize
+  const isMonetized = Boolean(channel.monetized);
 
   // Exact 3 Progress Criteria + 5 Guidelines (fulfilled cleanly for official company DTC channel)
   const critSupporters = isCompanyDtc ? true : channel.supporters >= 300;
@@ -200,7 +211,8 @@ export function CreatorStudio({
     ? true
     : uniqueAutoPlays >= 1000 || totalAutoPlays >= 3000;
   const critUsageTime = isCompanyDtc ? true : totalUsageMinutes >= 1200;
-  const allCriteriaMet = critSupporters && critAutoPlays && critUsageTime && allGuidelinesClean;
+  const allCriteriaMet =
+    critSupporters && critAutoPlays && critUsageTime && allGuidelinesClean && !allGuidelinesViolated;
 
   const handleUploadAppLogo = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -857,6 +869,31 @@ export function CreatorStudio({
             </div>
           </section>
 
+          {/* Owner-Only Monetization Reset Control (STRICTLY Novexa DTC + Authenticated Owner) */}
+          {isOwnerAuthenticated && isCompanyDtc && onResetMonetizationTest && (
+            <section className="surface-card rounded-2xl p-4 sm:p-5 border-amber-200 bg-amber-50/60 space-y-2.5">
+              <div className="space-y-0.5">
+                <h3 className="font-bold text-sm text-[#0f172a]">Reset Monetization Test</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Resets <strong>{channel.name}</strong> back to unmonetized so you can re-test the
+                  full 2-step Partner Program flow while keeping all eligibility checks fulfilled.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!channel.monetized}
+                onClick={() => setConfirmResetOpen(true)}
+                className={`w-full sm:w-auto h-[44px] px-5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center ${
+                  channel.monetized
+                    ? 'danger-btn cursor-pointer'
+                    : 'bg-slate-200 border border-slate-300 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {channel.monetized ? 'Reset Monetization Test' : 'Already Unmonetized'}
+              </button>
+            </section>
+          )}
+
           {/* Complete Badges & Unlock Milestones Showcase (Localized) */}
           <section className="surface-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1099,7 +1136,7 @@ export function CreatorStudio({
             <button
               type="button"
               disabled={!allCriteriaMet}
-              onClick={() => void onActivatePartner(channel.id)}
+              onClick={() => setMonetizeFlowOpen(true)}
               className={`w-full min-h-[50px] px-5 rounded-full font-semibold text-sm inline-flex items-center justify-center gap-2 ${
                 allCriteriaMet
                   ? 'install-btn cursor-pointer'
@@ -1109,6 +1146,70 @@ export function CreatorStudio({
               {t.monetizationApplyNow}
             </button>
           )}
+        </div>
+      )}
+
+      {/* Interactive 2-Step Monetization Flow + Celebration Screen */}
+      <MonetizationFlowModal
+        open={monetizeFlowOpen}
+        channel={channel}
+        allCriteriaMet={allCriteriaMet}
+        isCompanyDtc={isCompanyDtc}
+        onClose={() => setMonetizeFlowOpen(false)}
+        onConfirmJoin={onActivatePartner}
+        onBackToChannel={(channelId) => {
+          setMonetizeFlowOpen(false);
+          onOpenPublicChannel(channelId);
+        }}
+      />
+
+      {/* Owner-Only Reset Monetization Confirmation Modal */}
+      {confirmResetOpen && onResetMonetizationTest && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Monetization Test"
+          onClick={() => setConfirmResetOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-base text-[#0f172a]">Reset Monetization Test?</h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                This will remove the active <strong>M</strong> badge, <strong>Join</strong> button,
+                and <strong>Joiners</strong> tab from <strong>{channel.name}</strong> so you can
+                test the 2-step Partner flow again.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingTest}
+                onClick={async () => {
+                  setResettingTest(true);
+                  try {
+                    await onResetMonetizationTest(channel.id);
+                    setConfirmResetOpen(false);
+                  } finally {
+                    setResettingTest(false);
+                  }
+                }}
+                className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {resettingTest ? 'Resetting...' : 'Reset'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

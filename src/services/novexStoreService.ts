@@ -30,6 +30,7 @@ import {
   areAllGuidelinesViolated,
   Channel,
   ChannelAppeal,
+  ChannelJoiner,
   checkReservedBrandName,
   DEFAULT_GUIDELINES,
   GuidelineKey,
@@ -631,6 +632,45 @@ export const novexStoreService = {
     });
   },
 
+  async demonetizeChannel(channelId: string): Promise<void> {
+    await updateDoc(doc(db, COLLECTIONS.channels, channelId), {
+      monetized: false,
+    });
+    await this.pushNotification({
+      userId: 'all',
+      type: 'status',
+      title: 'Channel Demonetized',
+      message: 'Monetization was removed following guideline violation review.',
+    });
+  },
+
+  async resetChannelMonetizationTest(channelId: string): Promise<void> {
+    await updateDoc(doc(db, COLLECTIONS.channels, channelId), {
+      monetized: false,
+    });
+  },
+
+  async toggleChannelJoin(channel: Channel, joiner: ChannelJoiner): Promise<boolean> {
+    const existingJoiners = Array.isArray(channel.joiners) ? channel.joiners : [];
+    const alreadyJoined =
+      channel.joinedBy?.includes(joiner.uid) ||
+      existingJoiners.some((j) => j.uid === joiner.uid);
+    const nextJoined = !alreadyJoined;
+
+    const updatedJoiners = nextJoined
+      ? [joiner, ...existingJoiners.filter((j) => j.uid !== joiner.uid)]
+      : existingJoiners.filter((j) => j.uid !== joiner.uid);
+    const updatedJoinedBy = nextJoined
+      ? Array.from(new Set([...(channel.joinedBy || []), joiner.uid]))
+      : (channel.joinedBy || []).filter((id) => id !== joiner.uid);
+
+    await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
+      joiners: updatedJoiners,
+      joinedBy: updatedJoinedBy,
+    });
+    return nextJoined;
+  },
+
   async toggleChannelSupport(channel: Channel, userId: string): Promise<boolean> {
     const alreadySupported = channel.supportedBy?.includes(userId);
     const nextSupported = !alreadySupported;
@@ -653,11 +693,10 @@ export const novexStoreService = {
       [key]: value,
     };
     const allViolated = areAllGuidelinesViolated(nextGuidelines);
-    const allClean = areAllGuidelinesClean(nextGuidelines);
-    const monetized = allClean ? channel.monetized : false;
+    // IMPORTANT: Never auto-demonetize an already-monetized channel silently.
+    // Only the Owner manually decides to click the conditional Demonetize button.
     await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
       guidelines: nextGuidelines,
-      monetized,
       suspended: allViolated,
     });
     await this.pushNotification({
