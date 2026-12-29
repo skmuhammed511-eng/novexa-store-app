@@ -216,6 +216,45 @@ export interface NewAppInput {
   channelHandle: string;
 }
 
+export type OfficialLinkType =
+  | 'website'
+  | 'youtube'
+  | 'facebook'
+  | 'instagram'
+  | 'telegram'
+  | 'whatsapp'
+  | 'twitter'
+  | 'discord'
+  | 'github'
+  | 'other';
+
+export const OFFICIAL_LINK_TYPES: {
+  id: OfficialLinkType;
+  label: string;
+  defaultButton: string;
+}[] = [
+  { id: 'website', label: 'Website', defaultButton: 'Open in Website' },
+  { id: 'youtube', label: 'YouTube Channel', defaultButton: 'Open YouTube' },
+  { id: 'facebook', label: 'Facebook Page', defaultButton: 'Open Facebook' },
+  { id: 'instagram', label: 'Instagram', defaultButton: 'Open Instagram' },
+  { id: 'telegram', label: 'Telegram', defaultButton: 'Open Telegram' },
+  { id: 'whatsapp', label: 'WhatsApp', defaultButton: 'Open WhatsApp' },
+  { id: 'twitter', label: 'X / Twitter', defaultButton: 'Open X' },
+  { id: 'discord', label: 'Discord', defaultButton: 'Open Discord' },
+  { id: 'github', label: 'GitHub', defaultButton: 'Open GitHub' },
+  { id: 'other', label: 'Other Link', defaultButton: 'Open' },
+];
+
+export interface OfficialLink {
+  id: string;
+  title: string;
+  url: string;
+  type: OfficialLinkType;
+  buttonLabel: string;
+  description?: string;
+  createdAt: string;
+}
+
 export const CHANNEL_CATEGORIES = [
   'Personal Creator',
   'Digital Creator',

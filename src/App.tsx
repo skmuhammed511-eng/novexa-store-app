@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Bookmark,
+  Compass,
   Download,
   ExternalLink,
   Flag,
@@ -28,6 +29,7 @@ import { CreateChannelFlow } from './components/CreateChannelFlow';
 import { CreatorHubIntro } from './components/CreatorHubIntro';
 import { CreatorStudio } from './components/CreatorStudio';
 import { QuickLibraryModal, TrustInfoModal } from './components/DrawerModals';
+import { ExploreLinksSheet } from './components/ExploreLinksSheet';
 import { LanguageSelectorSheet } from './components/LanguageSelectorSheet';
 import { LccHandlePopup, LccPopupTarget } from './components/LccHandlePopup';
 import { LogoZoomModal, LogoZoomTarget } from './components/LogoZoomModal';
@@ -59,6 +61,7 @@ import {
   LanguageCode,
   NewAppInput,
   NovexaAccount,
+  OfficialLink,
   ScreenMode,
   StoreApp,
   StoreNotification,
@@ -145,6 +148,8 @@ export default function App() {
   const [libraryModal, setLibraryModal] = useState<'saved' | 'recent' | null>(null);
   const [trustModal, setTrustModal] = useState<'safety' | 'privacy' | null>(null);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [officialLinks, setOfficialLinks] = useState<OfficialLink[]>([]);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
 
@@ -182,6 +187,7 @@ export default function App() {
       onTickets: setTickets,
       onReports: setReports,
       onAppeals: setAppeals,
+      onOfficialLinks: setOfficialLinks,
       onLoaded: () => setIsHydrating(false),
       onError: (msg) => {
         if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -786,6 +792,19 @@ export default function App() {
     }
   };
 
+  const handleCreateOfficialLink = async (input: Omit<OfficialLink, 'id' | 'createdAt'>) => {
+    await novexStoreService.createOfficialLink(input);
+  };
+
+  const handleDeleteOfficialLink = async (linkId: string) => {
+    try {
+      await novexStoreService.deleteOfficialLink(linkId);
+      showToast('Link deleted.');
+    } catch {
+      showToast('Could not delete link.');
+    }
+  };
+
   const handleSubmitTicket = async (
     input: Omit<SupportTicket, 'id' | 'status' | 'createdAt'>
   ) => {
@@ -977,6 +996,53 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Pinned YouTube-Style Category Strip directly beneath brand bar on Store tab */}
+        {screen.type === 'tabs' && activeTab === 'store' && (
+          <div className="border-t border-slate-100 bg-white">
+            <div className="mx-auto max-w-6xl px-3 sm:px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {/* YouTube-style Explore Compass icon button before "All" */}
+              <button
+                type="button"
+                onClick={() => setExploreOpen(true)}
+                aria-label="Explore official links"
+                className="relative h-[34px] w-[42px] rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200/80 text-[#0f172a] inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              >
+                <Compass className="h-[18px] w-[18px]" strokeWidth={2.1} />
+                {officialLinks.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1.5 h-1.5 w-1.5 rounded-full bg-red-500"
+                  />
+                )}
+              </button>
+
+              <span className="h-5 w-px bg-slate-200 shrink-0" aria-hidden="true" />
+
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'official', label: 'Official' },
+                  { id: 'apps', label: 'Apps' },
+                  { id: 'games', label: 'Games' },
+                  { id: 'tools', label: 'Tools' },
+                  { id: 'new', label: 'New' },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setStoreChipFilter(chip.id)}
+                  className={`h-[34px] px-3.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 ${
+                    storeChipFilter === chip.id ? 'autoplay-btn' : 'secondary-btn'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Full-Screen Offline Overlay — Shown ONLY when truly offline (3s debounce + manifest check) */}
@@ -1215,10 +1281,13 @@ export default function App() {
             tickets={tickets}
             reports={reports}
             appeals={appeals}
+            officialLinks={officialLinks}
             isUnlocked={ownerUnlocked}
             onUnlock={() => setOwnerUnlocked(true)}
             onBack={handleBackToStore}
             onCreateOfficialChannel={handleCreateOfficialChannel}
+            onCreateOfficialLink={handleCreateOfficialLink}
+            onDeleteOfficialLink={handleDeleteOfficialLink}
             onPublishApp={handlePublishApp}
             onOpenOfficialStudio={(channelId) => {
               setOwnerSelectedChannelId(channelId);
@@ -1325,14 +1394,13 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Store Heading + Sort Pills (Newest / Most Played) */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-2xl font-bold text-[#0f172a]">{t.allAppsHeading}</h1>
-                    <p className="text-sm text-slate-600 mt-1">{t.allAppsSubtitle}</p>
-                  </div>
-
-                  {approvedApps.length > 0 && (
+                {/* Compact Heading + Sort Pills shown only when apps exist (moved below sticky category strip) */}
+                {approvedApps.length > 0 && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-[#0f172a]">{t.allAppsHeading}</h1>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-0.5">{t.allAppsSubtitle}</p>
+                    </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {(
                         [
@@ -1344,7 +1412,7 @@ export default function App() {
                           key={opt.id}
                           type="button"
                           onClick={() => setStoreSort(opt.id)}
-                          className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer ${
+                          className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer ${
                             storeSort === opt.id ? 'autoplay-btn' : 'secondary-btn'
                           }`}
                         >
@@ -1352,38 +1420,13 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
-
-                {/* Filter Chips Row */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'official', label: 'Official' },
-                      { id: 'apps', label: 'Apps' },
-                      { id: 'games', label: 'Games' },
-                      { id: 'tools', label: 'Tools' },
-                      { id: 'new', label: 'New' },
-                    ] as const
-                  ).map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => setStoreChipFilter(chip.id)}
-                      className={`h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                        storeChipFilter === chip.id ? 'autoplay-btn' : 'secondary-btn'
-                      }`}
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
+                  </div>
+                )}
 
                 {renderAppGrid(
                   filteredStoreApps,
                   storeChipFilter === 'all' ? t.noAppsYet : 'No apps in this filter yet',
-                  t.allAppsSubtitle
+                  `${t.allAppsHeading} — ${t.allAppsSubtitle}`
                 )}
               </div>
             )}
@@ -1644,6 +1687,13 @@ export default function App() {
 
       {/* Universal Click-to-Zoom Logo Modal */}
       <LogoZoomModal target={zoomTarget} onClose={() => setZoomTarget(null)} />
+
+      {/* YouTube-Style Explore & Official Links Sheet (triggered by Compass icon left of All) */}
+      <ExploreLinksSheet
+        open={exploreOpen}
+        links={officialLinks}
+        onClose={() => setExploreOpen(false)}
+      />
 
       {/* Compact Floating LCC Handle Quick-Popup (stays on current screen) */}
       <LccHandlePopup

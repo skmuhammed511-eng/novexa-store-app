@@ -11,6 +11,7 @@ import {
   Inbox,
   LayoutDashboard,
   LayoutGrid,
+  Link2,
   Lock,
   MessageSquare,
   Pin,
@@ -54,11 +55,15 @@ import {
   GuidelineState,
   isOfficialCompanyDtcChannel,
   NewAppInput,
+  OFFICIAL_LINK_TYPES,
+  OfficialLink,
+  OfficialLinkType,
   StoreApp,
   SupportTicket,
 } from '../types/store';
 import { AppLogo } from './AppLogo';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
+import { getOfficialLinkMeta, getOfficialLinkStyle, OfficialLinkIcon } from './ExploreLinksSheet';
 import { ImageCropperModal } from './ImageCropperModal';
 
 interface OwnerStudioProps {
@@ -68,10 +73,13 @@ interface OwnerStudioProps {
   tickets: SupportTicket[];
   reports: AppReport[];
   appeals: ChannelAppeal[];
+  officialLinks?: OfficialLink[];
   isUnlocked: boolean;
   onUnlock: () => void;
   onBack: () => void;
   onCreateOfficialChannel: (channel: Channel) => Promise<void>;
+  onCreateOfficialLink?: (input: Omit<OfficialLink, 'id' | 'createdAt'>) => Promise<void>;
+  onDeleteOfficialLink?: (linkId: string) => Promise<void>;
   onPublishApp: (
     input: NewAppInput,
     options?: { initialStatus?: 'pending' | 'approved' }
@@ -106,10 +114,13 @@ export function OwnerStudio({
   tickets,
   reports,
   appeals,
+  officialLinks = [],
   isUnlocked,
   onUnlock,
   onBack,
   onCreateOfficialChannel,
+  onCreateOfficialLink,
+  onDeleteOfficialLink,
   onPublishApp,
   onOpenOfficialStudio,
   onOpenChannel,
@@ -161,6 +172,14 @@ export function OwnerStudio({
   const [pubCategory, setPubCategory] = useState<AppCategory>('Tools');
   const [pubDesc, setPubDesc] = useState('');
   const [pubSubmitting, setPubSubmitting] = useState(false);
+
+  // Official Links form (shown under YouTube-style Explore Compass icon)
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkType, setLinkType] = useState<OfficialLinkType>('website');
+  const [linkBtnLabel, setLinkBtnLabel] = useState('Open in Website');
+  const [linkDesc, setLinkDesc] = useState('');
+  const [linkSubmitting, setLinkSubmitting] = useState(false);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
@@ -780,6 +799,176 @@ export function OwnerStudio({
                 Create Official Channel
               </button>
             </form>
+          )}
+
+          {/* Publish Official Link / Page (Displayed under Explore Compass icon left of "All") */}
+          {onCreateOfficialLink && (
+            <section className="surface-card rounded-2xl p-5 space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Link2 className="h-5 w-5 text-[#0266b8]" />
+                  <h2 className="font-bold text-base text-[#0f172a]">
+                    Publish Official Link (Explore Menu)
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Add a Website, YouTube channel, Facebook page, or social link. Visitors tap the
+                  Explore compass icon next to <strong>All</strong> on the Store tab to open it.
+                </p>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const norm = normalizeExternalUrl(linkUrl);
+                  if (!linkTitle.trim() || !norm.startsWith('https://') || !isSafeHttpUrl(norm)) {
+                    onToast('Enter a link name and valid https:// URL.');
+                    return;
+                  }
+                  setLinkSubmitting(true);
+                  try {
+                    await onCreateOfficialLink({
+                      title: linkTitle.trim(),
+                      url: norm,
+                      type: linkType,
+                      buttonLabel: linkBtnLabel.trim() || getOfficialLinkMeta(linkType).defaultButton,
+                      description: linkDesc.trim(),
+                    });
+                    setLinkTitle('');
+                    setLinkUrl('');
+                    setLinkDesc('');
+                    onToast('Official link published to Explore!');
+                  } catch {
+                    onToast('Could not publish link.');
+                  } finally {
+                    setLinkSubmitting(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-600">Link Type *</label>
+                  <select
+                    value={linkType}
+                    onChange={(e) => {
+                      const next = e.target.value as OfficialLinkType;
+                      const prevDefault = getOfficialLinkMeta(linkType).defaultButton;
+                      const nextDefault = getOfficialLinkMeta(next).defaultButton;
+                      setLinkType(next);
+                      if (!linkBtnLabel.trim() || linkBtnLabel === prevDefault) {
+                        setLinkBtnLabel(nextDefault);
+                      }
+                    }}
+                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                  >
+                    {OFFICIAL_LINK_TYPES.map((lt) => (
+                      <option key={lt.id} value={lt.id}>
+                        {lt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={linkTitle}
+                  onChange={(e) => setLinkTitle(e.target.value)}
+                  placeholder="Link Name (e.g. Novexa YouTube Channel) *"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <input
+                  type="url"
+                  required
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  placeholder="https://youtube.com/@yourchannel *"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <input
+                  type="text"
+                  value={linkBtnLabel}
+                  onChange={(e) => setLinkBtnLabel(e.target.value)}
+                  placeholder="Button Label (e.g. Open, Open in Website)"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <input
+                  type="text"
+                  value={linkDesc}
+                  onChange={(e) => setLinkDesc(e.target.value)}
+                  placeholder="Short description (optional)"
+                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                />
+
+                <button
+                  type="submit"
+                  disabled={linkSubmitting}
+                  className="install-btn w-full min-h-[48px] rounded-full font-semibold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  {linkSubmitting ? 'Publishing Link...' : 'Publish Link'}
+                </button>
+              </form>
+
+              {officialLinks.length > 0 && (
+                <div className="space-y-2 pt-3 border-t border-slate-200">
+                  <p className="text-xs font-bold text-slate-700">
+                    Published Links ({officialLinks.length})
+                  </p>
+                  <div className="space-y-2">
+                    {officialLinks.map((lnk) => {
+                      const style = getOfficialLinkStyle(lnk.type);
+                      const meta = getOfficialLinkMeta(lnk.type);
+                      return (
+                        <div
+                          key={lnk.id}
+                          className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
+                            >
+                              <OfficialLinkIcon type={lnk.type} className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#0f172a] truncate">
+                                {lnk.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {meta.label} · {lnk.buttonLabel || 'Open'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={lnk.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Open ${lnk.title}`}
+                              className="h-8 px-2.5 rounded-full secondary-btn text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="h-3 w-3" /> Open
+                            </a>
+                            {onDeleteOfficialLink && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteOfficialLink(lnk.id)}
+                                aria-label={`Delete ${lnk.title}`}
+                                className="h-8 w-8 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

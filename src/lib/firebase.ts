@@ -29,6 +29,7 @@ export const COLLECTIONS = {
   supportTickets: 'support_tickets',
   reports: 'reports',
   appeals: 'appeals',
+  officialLinks: 'official_links',
 } as const;
 
 export const OWNER_EMAIL = 'novexatbc@novexa.mail';

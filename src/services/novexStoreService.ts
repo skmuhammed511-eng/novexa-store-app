@@ -38,6 +38,7 @@ import {
   LanguageCode,
   NewAppInput,
   NovexaAccount,
+  OfficialLink,
   StoreApp,
   StoreNotification,
   SUPPORTED_LANGUAGES,
@@ -339,6 +340,7 @@ export const novexStoreService = {
     onTickets: (tickets: SupportTicket[]) => void;
     onReports: (reports: AppReport[]) => void;
     onAppeals: (appeals: ChannelAppeal[]) => void;
+    onOfficialLinks?: (links: OfficialLink[]) => void;
     onLoaded: () => void;
     onError: (msg: string) => void;
   }): () => void {
@@ -446,6 +448,22 @@ export const novexStoreService = {
           () => callbacks.onAppeals([])
         )
       );
+
+      if (callbacks.onOfficialLinks) {
+        const emitLinks = callbacks.onOfficialLinks;
+        unsubs.push(
+          onSnapshot(
+            collection(db, COLLECTIONS.officialLinks),
+            (snap) => {
+              const rows = snap.docs
+                .map((d) => ({ ...(d.data() as OfficialLink), id: d.id }))
+                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+              emitLinks(rows);
+            },
+            () => emitLinks([])
+          )
+        );
+      }
     } catch (err) {
       console.warn('Firestore init error:', err);
       markLoaded();
@@ -851,5 +869,24 @@ export const novexStoreService = {
       });
     }
     await batch.commit();
+  },
+
+  async createOfficialLink(input: Omit<OfficialLink, 'id' | 'createdAt'>): Promise<OfficialLink> {
+    const id = `lnk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const link: OfficialLink = {
+      id,
+      title: input.title.trim(),
+      url: normalizeExternalUrl(input.url),
+      type: input.type,
+      buttonLabel: input.buttonLabel.trim() || 'Open',
+      description: input.description?.trim() || '',
+      createdAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, COLLECTIONS.officialLinks, id), link);
+    return link;
+  },
+
+  async deleteOfficialLink(linkId: string): Promise<void> {
+    await deleteDoc(doc(db, COLLECTIONS.officialLinks, linkId));
   },
 };
