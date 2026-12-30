@@ -74,6 +74,7 @@ import {
   StoreSortMode,
   SupportTicket,
 } from './types/store';
+import { getAppRatingSummary } from './utils/analyticsUtils';
 
 function formatCompactCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -181,6 +182,14 @@ export default function App() {
   // Deep link (?app=ID or ?channel=@Handle) handled once on load
   const deepLinkHandledRef = useRef(false);
 
+  // Hold Monetize -> Earning transition popup until user leaves channel/app and returns
+  const [monetizeHoldChannelId, setMonetizeHoldChannelId] = useState<string | null>(null);
+
+  // App-detail Rate & Review draft state
+  const [reviewStars, setReviewStars] = useState<number>(0);
+  const [reviewComment, setReviewComment] = useState<string>('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -244,6 +253,24 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // Release Monetize -> Earning reveal hold once user exits channel to tabs or leaves/returns to app
+  useEffect(() => {
+    if (monetizeHoldChannelId && screen.type === 'tabs') {
+      setMonetizeHoldChannelId(null);
+    }
+  }, [monetizeHoldChannelId, screen.type]);
+
+  useEffect(() => {
+    if (!monetizeHoldChannelId) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        setMonetizeHoldChannelId(null);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [monetizeHoldChannelId]);
 
   // Working Deep Linking (?id=ID&app=Slug&handle=Handle or ?app=ID or ?channel=@Handle)
   useEffect(() => {
@@ -457,6 +484,18 @@ export default function App() {
     }
     return found;
   }, [screen, apps, channels, currentUserId, userChannel?.id, ownerUnlocked]);
+
+  useEffect(() => {
+    if (!deepLinkApp || !currentUserId) {
+      setReviewStars(0);
+      setReviewComment('');
+      return;
+    }
+    const existingStar = deepLinkApp.ratings?.[currentUserId] || 0;
+    const existingComment = deepLinkApp.reviews?.[currentUserId]?.comment || '';
+    setReviewStars(existingStar);
+    setReviewComment(existingComment);
+  }, [deepLinkApp?.id, currentUserId]);
 
   const copyToClipboard = useCallback(
     async (text: string, label: string) => {
@@ -741,12 +780,31 @@ export default function App() {
     }
   };
 
-  const handleRateApp = async (app: StoreApp, stars: number) => {
+  const handleRateApp = async (app: StoreApp, stars: number, comment?: string) => {
+    if (!activeAccount) {
+      setAuthOpen(true);
+      showToast('Please sign in to rate and review this app.');
+      return;
+    }
+    if (isOwnerOfApp(app)) {
+      showToast('Creators cannot rate their own apps.');
+      return;
+    }
+    const clamped = Math.max(1, Math.min(5, Math.round(stars)));
+    const hadPrevious = Boolean(app.ratings?.[activeAccount.id]);
+    setSubmittingReview(true);
     try {
-      await novexStoreService.rateApp(app, uniquePlayUserId, stars);
-      showToast(`Rated ${stars} star${stars === 1 ? '' : 's'}!`);
+      await novexStoreService.rateApp(app, activeAccount.id, clamped, {
+        comment,
+        userName: activeAccount.name,
+        userAvatarUrl: activeAccount.avatarUrl,
+        userAvatarGradient: activeAccount.avatarGradient,
+      });
+      showToast(hadPrevious ? 'Review updated!' : `Rated ${clamped} star${clamped === 1 ? '' : 's'}!`);
     } catch {
       showToast('Could not save rating.');
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -797,6 +855,7 @@ export default function App() {
   const handleActivatePartner = async (channelId: string) => {
     try {
       await novexStoreService.activateChannelPartnerMonetization(channelId);
+      setMonetizeHoldChannelId(channelId);
       showToast('Novexa Partner Program activated!');
     } catch {
       showToast('Could not activate monetization.');
@@ -812,6 +871,7 @@ export default function App() {
     }
     try {
       await novexStoreService.resetChannelMonetizationTest(channelId);
+      setMonetizeHoldChannelId(null);
       if (typeof window !== 'undefined') {
         window.localStorage.removeItem(`novexa_monetize_to_earning_seen_${channelId}`);
       }
@@ -1243,16 +1303,11 @@ export default function App() {
               const isMonetized = Boolean(ch?.monetized);
               const isSaved = savedAppIds.includes(deepLinkApp.id);
 
-              const ratingsMap = deepLinkApp.ratings || {};
-              const ratingValues = Object.values(ratingsMap).filter(
-                (v) => typeof v === 'number' && v >= 1 && v <= 5
-              );
-              const ratingCount = ratingValues.length;
-              const avgRating =
-                ratingCount > 0
-                  ? ratingValues.reduce((sum, v) => sum + v, 0) / ratingCount
-                  : 0;
-              const myRating = ratingsMap[uniquePlayUserId] || 0;
+              const ratingSummary = getAppRatingSummary(deepLinkApp);
+              const ratingCount = ratingSummary.count;
+              const avgRating = ratingSummary.average;
+              const myRating = currentUserId ? deepLinkApp.ratings?.[currentUserId] || 0 : 0;
+              const isCreatorOwnApp = isOwnerOfApp(deepLinkApp);
 
               let trustLabel = 'Trusted';
               let trustSub = 'Safe';
@@ -1332,15 +1387,19 @@ export default function App() {
                       {/* 1. Rating */}
                       <div className="flex flex-col items-center justify-center px-2 text-center">
                         <div className="inline-flex items-center gap-0.5 text-sm font-bold text-[#0f172a] tabular-nums leading-tight">
-                          <span>{ratingCount > 0 ? avgRating.toFixed(1) : 'New'}</span>
-                          {ratingCount > 0 && (
-                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                          )}
+                          <span>{ratingCount > 0 ? avgRating.toFixed(1) : '0.0'}</span>
+                          <Star
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              ratingCount > 0
+                                ? 'fill-amber-400 text-amber-500'
+                                : 'text-slate-300'
+                            }`}
+                          />
                         </div>
                         <span className="text-[11px] font-medium text-slate-500 mt-0.5 whitespace-nowrap">
                           {ratingCount > 0
                             ? `${ratingCount} review${ratingCount === 1 ? '' : 's'}`
-                            : 'No ratings'}
+                            : 'No ratings yet'}
                         </span>
                       </div>
 
@@ -1455,40 +1514,154 @@ export default function App() {
                     </p>
                   </div>
 
-                  {/* Real Interactive 1-5 Star Rating Row (persisted to Firestore) */}
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#0f172a]">
-                        {myRating > 0 ? `Your rating: ${myRating} / 5` : 'Rate this app'}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {myRating > 0
-                          ? 'Tap any star to update your rating.'
-                          : 'Share an honest 1–5 star rating.'}
-                      </p>
+                  {/* Interactive 5-Star Rating & Review System (Login required; creators blocked from own apps) */}
+                  <div className="pt-3 border-t border-slate-100 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-[#0f172a]">Rate &amp; Review</h2>
+                        <p className="text-[11px] text-slate-500">
+                          {ratingCount > 0
+                            ? `${avgRating.toFixed(1)} ★ average from ${ratingCount} ${
+                                ratingCount === 1 ? 'review' : 'reviews'
+                              }`
+                            : 'No ratings yet — be the first to review'}
+                        </p>
+                      </div>
+                      {myRating > 0 && (
+                        <span className="text-xs font-semibold text-amber-700 tabular-nums">
+                          Your rating: {myRating} ★
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1" role="group" aria-label="Rate this app">
-                      {[1, 2, 3, 4, 5].map((starVal) => {
-                        const activeStar = starVal <= myRating;
-                        return (
-                          <button
-                            key={starVal}
-                            type="button"
-                            onClick={() => void handleRateApp(deepLinkApp, starVal)}
-                            aria-label={`Rate ${starVal} star${starVal === 1 ? '' : 's'}`}
-                            className="p-1.5 rounded-full hover:bg-amber-50 active:scale-90 transition-all cursor-pointer"
-                          >
-                            <Star
-                              className={`h-5 w-5 ${
-                                activeStar
-                                  ? 'fill-amber-400 text-amber-500'
-                                  : 'text-slate-300 hover:text-amber-400'
-                              }`}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
+
+                    {isCreatorOwnApp ? (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600 font-medium">
+                        Creators cannot rate or review their own apps.
+                      </div>
+                    ) : !activeAccount ? (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+                        <p className="text-xs text-slate-600 font-medium">
+                          Sign in to rate this app and post a review.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setAuthOpen(true)}
+                          className="autoplay-btn h-[38px] px-4 rounded-full text-xs font-semibold shrink-0 cursor-pointer"
+                        >
+                          {t.signIn}
+                        </button>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (reviewStars < 1) {
+                            showToast('Select 1 to 5 stars first.');
+                            return;
+                          }
+                          void handleRateApp(deepLinkApp, reviewStars, reviewComment);
+                        }}
+                        className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-semibold text-[#0f172a]">
+                            {reviewStars > 0 ? `Selected: ${reviewStars} / 5` : 'Tap stars to rate'}
+                          </span>
+                          <div className="flex items-center gap-0.5" role="group" aria-label="Rate 1 to 5 stars">
+                            {[1, 2, 3, 4, 5].map((starVal) => {
+                              const activeStar = starVal <= reviewStars;
+                              return (
+                                <button
+                                  key={starVal}
+                                  type="button"
+                                  onClick={() => setReviewStars(starVal)}
+                                  aria-label={`Select ${starVal} star${starVal === 1 ? '' : 's'}`}
+                                  className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-amber-50 active:scale-90 transition-all cursor-pointer"
+                                >
+                                  <Star
+                                    className={`h-6 w-6 ${
+                                      activeStar
+                                        ? 'fill-amber-400 text-amber-500'
+                                        : 'text-slate-300 hover:text-amber-400'
+                                    }`}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          maxLength={280}
+                          value={reviewComment}
+                          onChange={(e) => setReviewComment(e.target.value)}
+                          placeholder="Add an optional short review..."
+                          className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-[#0f172a] resize-none focus:outline-none focus:border-[#0284c7]"
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={submittingReview || reviewStars < 1}
+                          className="autoplay-btn w-full h-[42px] px-4 rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {submittingReview
+                            ? 'Saving...'
+                            : myRating > 0
+                              ? 'Update Review'
+                              : 'Submit Rating'}
+                        </button>
+                      </form>
+                    )}
+
+                    {/* Viewer Reviews List */}
+                    {ratingSummary.writtenReviews.some((r) => Boolean(r.comment)) && (
+                      <div className="space-y-2.5 pt-1">
+                        <p className="text-xs font-bold text-slate-600">Reviews</p>
+                        {ratingSummary.writtenReviews
+                          .filter((r) => Boolean(r.comment))
+                          .map((rev) => (
+                            <div
+                              key={rev.userId}
+                              className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <AppLogo
+                                    name={rev.userName}
+                                    logoUrl={rev.userAvatarUrl}
+                                    logoGradient={rev.userAvatarGradient || 'from-sky-600 to-indigo-700'}
+                                    size="sm"
+                                    shape="circle"
+                                    className="h-7 w-7 text-xs"
+                                  />
+                                  <span className="text-xs font-bold text-[#0f172a] truncate">
+                                    {rev.userName}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <div className="flex items-center gap-0.5">
+                                    {[1, 2, 3, 4, 5].map((s) => (
+                                      <Star
+                                        key={s}
+                                        className={`h-3 w-3 ${
+                                          s <= rev.stars
+                                            ? 'fill-amber-400 text-amber-500'
+                                            : 'text-slate-200'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-[10px] text-slate-400 tabular-nums ml-1">
+                                    {new Date(rev.updatedAt || rev.createdAt).toLocaleDateString()}
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-xs text-slate-700 leading-relaxed">{rev.comment}</p>
+                            </div>
+                          ))}
+                      </div>
+                    )}
                   </div>
                 </article>
               );
@@ -1566,6 +1739,7 @@ export default function App() {
             initialTab={studioInitialTab}
             isOfficialStudio={Boolean(ownerUnlocked && activeStudioChannel.isOfficial)}
             isOwnerAuthenticated={ownerUnlocked}
+            suppressMonetizedReveal={monetizeHoldChannelId === activeStudioChannel.id}
             onBack={() => {
               if (studioReturnTarget === 'owner-studio' && ownerUnlocked) {
                 setOwnerSelectedChannelId(null);

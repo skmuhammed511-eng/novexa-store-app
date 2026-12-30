@@ -97,6 +97,26 @@ export const GUIDELINE_LABELS: { key: GuidelineKey; label: string; description: 
   },
 ];
 
+export interface AppReview {
+  userId: string;
+  userName: string;
+  userAvatarUrl?: string;
+  userAvatarGradient?: string;
+  stars: number;
+  comment?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyMetricEntry {
+  autoPlays?: number;
+  usageSeconds?: number;
+  supports?: number;
+  joins?: number;
+  ratingsCount?: number;
+  ratingsSum?: number;
+}
+
 export interface StoreApp {
   id: string;
   name: string;
@@ -114,6 +134,8 @@ export interface StoreApp {
   pinned?: boolean;
   isPaid?: boolean;
   ratings?: Record<string, number>;
+  reviews?: Record<string, AppReview>;
+  dailyStats?: Record<string, DailyMetricEntry>;
   views: number;
   autoPlays: number;
   uniqueAutoPlayUsers: string[];
@@ -166,6 +188,7 @@ export interface Channel {
   totalViews: number;
   totalAutoPlays: number;
   totalUsageSeconds: number;
+  dailyStats?: Record<string, DailyMetricEntry>;
   guidelines: AccountGuidelines;
   monetized: boolean;
   balanceINR?: number;

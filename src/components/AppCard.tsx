@@ -4,6 +4,7 @@ import {
   Lock,
   Play,
   Share2,
+  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import {
   isOfficialCompanyDtcChannel,
   StoreApp,
 } from '../types/store';
+import { getAppRatingSummary } from '../utils/analyticsUtils';
 import { AppLogo } from './AppLogo';
 import { ChannelBadges } from './BadgeSvg';
 import { LogoZoomTarget } from './LogoZoomModal';
@@ -91,6 +93,7 @@ export function AppCard({
   const badge = channel ? getHighestBadge(channel.supporters) : null;
   const isMonetized = Boolean(channel?.monetized);
   const visibility = app.visibility || 'public';
+  const ratingSummary = getAppRatingSummary(app);
 
   const [quickPreviewOpen, setQuickPreviewOpen] = useState(false);
   const pressTimerRef = useRef<number | null>(null);
@@ -229,6 +232,24 @@ export function AppCard({
                   officialDtc={isOfficialCompanyDtcChannel(channel)}
                 />
               </button>
+
+              {/* Average Star Rating & Review Count */}
+              <p className="inline-flex items-center gap-1 text-[12px] text-slate-600 font-medium tabular-nums">
+                {ratingSummary.count > 0 ? (
+                  <>
+                    <span className="font-bold text-[#0f172a]">
+                      {ratingSummary.average.toFixed(1)}
+                    </span>
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                    <span className="text-slate-400">·</span>
+                    <span>
+                      {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-slate-500">No ratings yet</span>
+                )}
+              </p>
             </div>
           </div>
         </div>

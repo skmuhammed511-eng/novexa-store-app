@@ -26,6 +26,7 @@ import {
 import {
   AccountGuidelines,
   AppReport,
+  AppReview,
   AppVisibility,
   areAllGuidelinesViolated,
   Channel,
@@ -45,6 +46,7 @@ import {
   SUPPORTED_LANGUAGES,
   SupportTicket,
 } from '../types/store';
+import { getTodayDateKey } from '../utils/analyticsUtils';
 
 const LOCAL_KEYS = {
   lang: 'novex_store_lang_v4',
@@ -569,17 +571,57 @@ export const novexStoreService = {
     await updateDoc(doc(db, COLLECTIONS.apps, appId), updateData);
   },
 
-  async rateApp(app: StoreApp, userId: string, stars: number): Promise<Record<string, number>> {
+  async rateApp(
+    app: StoreApp,
+    userId: string,
+    stars: number,
+    options?: {
+      comment?: string;
+      userName?: string;
+      userAvatarUrl?: string;
+      userAvatarGradient?: string;
+    }
+  ): Promise<Record<string, number>> {
     const safeUserId = (userId || '').trim();
     if (!safeUserId) throw new Error('User identifier required to rate.');
     const clampedStars = Math.max(1, Math.min(5, Math.round(stars)));
+    const prevStar = Number(app.ratings?.[safeUserId] || 0);
+    const isNew = prevStar <= 0;
+    const deltaSum = clampedStars - (prevStar > 0 ? prevStar : 0);
+    const nowIso = new Date().toISOString();
+    const todayKey = getTodayDateKey();
+
+    const existingReview = app.reviews?.[safeUserId];
+    const cleanComment = (options?.comment || '').trim().slice(0, 280);
+    const reviewRecord: AppReview = {
+      userId: safeUserId,
+      userName: (options?.userName || existingReview?.userName || 'Novexa User').trim(),
+      userAvatarUrl: options?.userAvatarUrl ?? existingReview?.userAvatarUrl ?? '',
+      userAvatarGradient:
+        options?.userAvatarGradient ?? existingReview?.userAvatarGradient ?? 'from-sky-600 to-indigo-700',
+      stars: clampedStars,
+      comment: cleanComment,
+      createdAt: existingReview?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
     const nextRatings: Record<string, number> = {
       ...(app.ratings || {}),
       [safeUserId]: clampedStars,
     };
+
     await updateDoc(doc(db, COLLECTIONS.apps, app.id), {
       ratings: nextRatings,
+      [`reviews.${safeUserId}`]: reviewRecord,
+      ...(isNew ? { [`dailyStats.${todayKey}.ratingsCount`]: increment(1) } : {}),
+      ...(deltaSum !== 0 ? { [`dailyStats.${todayKey}.ratingsSum`]: increment(deltaSum) } : {}),
     });
+    if (app.channelId && (isNew || deltaSum !== 0)) {
+      await updateDoc(doc(db, COLLECTIONS.channels, app.channelId), {
+        ...(isNew ? { [`dailyStats.${todayKey}.ratingsCount`]: increment(1) } : {}),
+        ...(deltaSum !== 0 ? { [`dailyStats.${todayKey}.ratingsSum`]: increment(deltaSum) } : {}),
+      });
+    }
     return nextRatings;
   },
 
@@ -630,15 +672,18 @@ export const novexStoreService = {
 
   async incrementAutoPlay(app: StoreApp, userId: string): Promise<void> {
     const isUnique = Boolean(userId) && !app.uniqueAutoPlayUsers?.includes(userId);
+    const todayKey = getTodayDateKey();
     await updateDoc(doc(db, COLLECTIONS.apps, app.id), {
       autoPlays: increment(1),
       views: increment(1),
+      [`dailyStats.${todayKey}.autoPlays`]: increment(1),
       ...(isUnique ? { uniqueAutoPlayUsers: arrayUnion(userId) } : {}),
     });
     if (app.channelId) {
       await updateDoc(doc(db, COLLECTIONS.channels, app.channelId), {
         totalAutoPlays: increment(1),
         totalViews: increment(1),
+        [`dailyStats.${todayKey}.autoPlays`]: increment(1),
       });
     }
   },
@@ -646,12 +691,15 @@ export const novexStoreService = {
   async addUsageSeconds(app: StoreApp, seconds: number): Promise<void> {
     const safeSec = Math.max(0, Math.round(seconds));
     if (safeSec <= 0) return;
+    const todayKey = getTodayDateKey();
     await updateDoc(doc(db, COLLECTIONS.apps, app.id), {
       usageSeconds: increment(safeSec),
+      [`dailyStats.${todayKey}.usageSeconds`]: increment(safeSec),
     });
     if (app.channelId) {
       await updateDoc(doc(db, COLLECTIONS.channels, app.channelId), {
         totalUsageSeconds: increment(safeSec),
+        [`dailyStats.${todayKey}.usageSeconds`]: increment(safeSec),
       });
     }
   },
@@ -751,6 +799,7 @@ export const novexStoreService = {
       channel.joinedBy?.includes(joiner.uid) ||
       existingJoiners.some((j) => j.uid === joiner.uid);
     const nextJoined = !alreadyJoined;
+    const todayKey = getTodayDateKey();
 
     const updatedJoiners = nextJoined
       ? [joiner, ...existingJoiners.filter((j) => j.uid !== joiner.uid)]
@@ -762,6 +811,7 @@ export const novexStoreService = {
     await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
       joiners: updatedJoiners,
       joinedBy: updatedJoinedBy,
+      [`dailyStats.${todayKey}.joins`]: increment(nextJoined ? 1 : -1),
     });
     return nextJoined;
   },
@@ -779,9 +829,11 @@ export const novexStoreService = {
   async toggleChannelSupport(channel: Channel, userId: string): Promise<boolean> {
     const alreadySupported = channel.supportedBy?.includes(userId);
     const nextSupported = !alreadySupported;
+    const todayKey = getTodayDateKey();
     await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
       supporters: increment(nextSupported ? 1 : -1),
       supportedBy: nextSupported ? arrayUnion(userId) : arrayRemove(userId),
+      [`dailyStats.${todayKey}.supports`]: increment(nextSupported ? 1 : -1),
     });
     return nextSupported;
   },

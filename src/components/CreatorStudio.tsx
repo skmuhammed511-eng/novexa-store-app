@@ -7,6 +7,7 @@ import {
   BarChart3,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   ExternalLink,
   Eye,
   EyeOff,
@@ -20,6 +21,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   TrendingUp,
   Users,
@@ -59,6 +61,14 @@ import {
   RESERVED_BRAND_ERROR,
   StoreApp,
 } from '../types/store';
+import {
+  AnalyticsRange,
+  ANALYTICS_RANGE_OPTIONS,
+  buildDailyActivitySeries,
+  DailySeriesPoint,
+  formatUsageDuration,
+  getAppRatingSummary,
+} from '../utils/analyticsUtils';
 import {
   convertFromINR,
   formatCurrencyAmount,
@@ -101,6 +111,7 @@ interface CreatorStudioProps {
   onDeleteApp?: (appId: string) => Promise<void>;
   isOfficialStudio?: boolean;
   isOwnerAuthenticated?: boolean;
+  suppressMonetizedReveal?: boolean;
   onTogglePublicCounts: (channelId: string, show: boolean) => Promise<void>;
   onUpdateChannelLogo: (channelId: string, logoUrl: string) => Promise<void>;
   onUpdateChannelDetails: (
@@ -128,6 +139,8 @@ interface CreatorStudioProps {
 }
 
 type StudioTab = StudioInitialTab;
+type ChannelTrendMetric = 'autoPlays' | 'usageSeconds' | 'supports' | 'joins' | 'ratingsCount';
+type AppTrendMetric = 'autoPlays' | 'usageSeconds' | 'ratingsCount';
 
 export function CreatorStudio({
   t,
@@ -143,6 +156,7 @@ export function CreatorStudio({
   onDeleteApp,
   isOfficialStudio = false,
   isOwnerAuthenticated = false,
+  suppressMonetizedReveal = false,
   onTogglePublicCounts,
   onUpdateChannelDetails,
   onActivatePartner,
@@ -222,10 +236,20 @@ export function CreatorStudio({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resettingTest, setResettingTest] = useState(false);
 
+  // Analytics time-range, daily trend switcher & dedicated Single-App Analytics selection
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('28d');
+  const [trendMetric, setTrendMetric] = useState<ChannelTrendMetric>('autoPlays');
+  const [selectedTrendDayKey, setSelectedTrendDayKey] = useState<string | null>(null);
+  const [selectedAnalyticsAppId, setSelectedAnalyticsAppId] = useState<string | null>(null);
+  const [appTrendMetric, setAppTrendMetric] = useState<AppTrendMetric>('autoPlays');
+  const [selectedAppTrendDayKey, setSelectedAppTrendDayKey] = useState<string | null>(null);
+
   // Automatic Monetize -> Earning Entry Celebration Popup & Bottom-Tab Swap
+  // Strictly held while user remains in the channel/studio session right after monetizing
   const [showMonetizedCelebrate, setShowMonetizedCelebrate] = useState(false);
   const [monetizeAnimPhase, setMonetizeAnimPhase] = useState<'idle' | 'intro' | 'swapped'>(() => {
     if (!channel.monetized) return 'idle';
+    if (suppressMonetizedReveal) return 'intro';
     if (
       typeof window !== 'undefined' &&
       window.localStorage.getItem(`novexa_monetize_to_earning_seen_${channel.id}`) === '1'
@@ -240,10 +264,28 @@ export function CreatorStudio({
   }, [initialTab]);
 
   useEffect(() => {
+    if (tab !== 'analytics') {
+      setSelectedAnalyticsAppId(null);
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    setSelectedAnalyticsAppId(null);
+    setSelectedTrendDayKey(null);
+    setSelectedAppTrendDayKey(null);
+  }, [channel.id]);
+
+  useEffect(() => {
     const seenKey = `novexa_monetize_to_earning_seen_${channel.id}`;
     if (!channel.monetized) {
       setShowMonetizedCelebrate(false);
       setMonetizeAnimPhase('idle');
+      return;
+    }
+    if (suppressMonetizedReveal || monetizeFlowOpen) {
+      // Keep Monetize button visible until user leaves channel/app and returns
+      setShowMonetizedCelebrate(false);
+      setMonetizeAnimPhase('intro');
       return;
     }
     const alreadySeen =
@@ -262,7 +304,7 @@ export function CreatorStudio({
       }
     }, 1250);
     return () => window.clearTimeout(swapTimer);
-  }, [channel.id, channel.monetized]);
+  }, [channel.id, channel.monetized, suppressMonetizedReveal, monetizeFlowOpen]);
 
   const dobLockState = getChannelDobLockState(channel, isOwnerAuthenticated);
 
@@ -365,13 +407,57 @@ export function CreatorStudio({
     channelApps.forEach((a) => (a.uniqueAutoPlayUsers || []).forEach((u) => set.add(u)));
     return set.size;
   }, [channelApps]);
-  const totalUsageMinutes = useMemo(() => {
-    const secs = Math.max(
-      channel.totalUsageSeconds || 0,
-      channelApps.reduce((s, a) => s + (a.usageSeconds || 0), 0)
-    );
-    return Math.round(secs / 60);
-  }, [channel.totalUsageSeconds, channelApps]);
+  const totalUsageSeconds = useMemo(
+    () =>
+      Math.max(
+        channel.totalUsageSeconds || 0,
+        channelApps.reduce((s, a) => s + (a.usageSeconds || 0), 0)
+      ),
+    [channel.totalUsageSeconds, channelApps]
+  );
+  const totalUsageMinutes = Math.round(totalUsageSeconds / 60);
+
+  const channelRatingSummary = useMemo(() => {
+    let totalCount = 0;
+    let weightedSum = 0;
+    channelApps.forEach((app) => {
+      const summary = getAppRatingSummary(app);
+      if (summary.count > 0) {
+        totalCount += summary.count;
+        weightedSum += summary.average * summary.count;
+      }
+    });
+    return {
+      average: totalCount > 0 ? weightedSum / totalCount : 0,
+      count: totalCount,
+    };
+  }, [channelApps]);
+
+  const channelDailySeries = useMemo(
+    () => buildDailyActivitySeries(channel.dailyStats, analyticsRange),
+    [channel.dailyStats, analyticsRange]
+  );
+
+  const selectedAnalyticsApp = useMemo(
+    () =>
+      selectedAnalyticsAppId
+        ? channelApps.find((a) => a.id === selectedAnalyticsAppId) || null
+        : null,
+    [channelApps, selectedAnalyticsAppId]
+  );
+
+  const selectedAppDailySeries = useMemo(
+    () =>
+      selectedAnalyticsApp
+        ? buildDailyActivitySeries(selectedAnalyticsApp.dailyStats, analyticsRange)
+        : null,
+    [selectedAnalyticsApp, analyticsRange]
+  );
+
+  const selectedAppRatingSummary = useMemo(
+    () => (selectedAnalyticsApp ? getAppRatingSummary(selectedAnalyticsApp) : null),
+    [selectedAnalyticsApp]
+  );
 
   const highestBadge = getHighestBadge(channel.supporters);
   const isCompanyDtc = isOfficialCompanyDtcChannel(channel);
@@ -385,6 +471,12 @@ export function CreatorStudio({
     : Array.isArray(channel.joinedBy)
       ? channel.joinedBy.length
       : 0;
+
+  useEffect(() => {
+    if (!isMonetized && trendMetric === 'joins') {
+      setTrendMetric('autoPlays');
+    }
+  }, [isMonetized, trendMetric]);
   const activeViolationsCount = isCompanyDtc
     ? 0
     : GUIDELINE_LABELS.filter((item) => getEffectiveGuidelineState(channel, item.key) !== 'none').length;
@@ -1242,156 +1334,524 @@ export function CreatorStudio({
         </div>
       )}
 
-      {/* 2. ANALYTICS — Overall Stats + Detailed Per-App Analytics Breakdown */}
+      {/* 2. ANALYTICS — Spacious Mobile-First Channel & Dedicated Single-App Analytics */}
       {tab === 'analytics' && (
-        <div className="space-y-4">
-          <div className={`grid gap-3 ${isMonetized ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
-            <div className="surface-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-slate-600">Supports</p>
-              <p className="font-sans text-2xl font-bold text-pink-700 tabular-nums mt-1">
-                {channel.supporters.toLocaleString()}
-              </p>
-            </div>
-            {isMonetized && (
-              <div className="surface-card rounded-2xl p-4">
-                <p className="text-xs font-medium text-slate-600">Joiners</p>
-                <p className="font-sans text-2xl font-bold text-indigo-700 tabular-nums mt-1">
-                  {joinersCount.toLocaleString()}
-                </p>
-              </div>
-            )}
-            <div className="surface-card rounded-2xl p-4">
-              <p className="text-xs font-medium text-slate-600">Auto Plays</p>
-              <p className="font-sans text-2xl font-bold text-[#0266b8] tabular-nums mt-1">
-                {totalAutoPlays.toLocaleString()}
-              </p>
-              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                {uniqueAutoPlays.toLocaleString()} unique
-              </p>
-            </div>
-            <div className={`surface-card rounded-2xl p-4 ${isMonetized ? '' : 'col-span-2 sm:col-span-1'}`}>
-              <p className="text-xs font-medium text-slate-600">Usage Time</p>
-              <p className="font-sans text-2xl font-bold text-emerald-700 tabular-nums mt-1">
-                {(totalUsageMinutes / 60).toFixed(1)}h
-              </p>
-              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                {totalUsageMinutes.toLocaleString()} min total
-              </p>
-            </div>
-          </div>
-
-          <section className="surface-card rounded-2xl p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="font-bold text-base text-[#0f172a]">
-                  App-by-App Analytics ({channelApps.length})
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Individual plays, unique players, usage time, and ratings per app.
-                </p>
-              </div>
-            </div>
-            {channelApps.length === 0 ? (
-              <p className="text-sm text-slate-500 py-4 text-center">
-                No apps published yet. Tap the center <strong>+ Create</strong> tab to submit your
-                first web app or game.
-              </p>
-            ) : (
-              channelApps.map((app) => {
-                const appUnique = app.uniqueAutoPlayUsers?.length || 0;
-                const appMins = Math.round((app.usageSeconds || 0) / 60);
-                const appUsageLabel =
-                  appMins >= 60 ? `${Math.floor(appMins / 60)}h ${appMins % 60}m` : `${appMins}m`;
-                const ratingsVals = Object.values(app.ratings || {}).filter(
-                  (v) => typeof v === 'number' && v >= 1 && v <= 5
-                );
-                const ratingAvg =
-                  ratingsVals.length > 0
-                    ? ratingsVals.reduce((s, v) => s + v, 0) / ratingsVals.length
-                    : 0;
-
-                return (
-                  <div
-                    key={app.id}
-                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+        <div className="min-h-[calc(100dvh-176px)] flex flex-col gap-5 pb-2">
+          {selectedAnalyticsApp && selectedAppDailySeries && selectedAppRatingSummary ? (
+            /* DEDICATED SINGLE-APP ANALYTICS VIEW */
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAnalyticsAppId(null);
+                      setSelectedAppTrendDayKey(null);
+                    }}
+                    aria-label="Back to Channel Analytics"
+                    className="h-11 w-11 -ml-1 rounded-xl text-[#0f172a] hover:bg-slate-100 active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <AppLogo
-                          name={app.name}
-                          logoUrl={app.logoUrl}
-                          logoGradient={app.logoGradient}
-                          size="sm"
-                          shape="square"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">
-                              {app.name}
-                            </p>
-                            <span
-                              className={`text-[10px] font-bold capitalize px-2 py-0.5 rounded-full shrink-0 ${
-                                app.status === 'approved'
-                                  ? 'bg-emerald-700 text-white'
-                                  : app.status === 'rejected'
-                                    ? 'bg-red-600 text-white'
-                                    : 'bg-amber-600 text-white'
-                              }`}
-                            >
-                              {app.status}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            {app.category} · {app.isPaid ? 'Paid' : 'Free'} ·{' '}
-                            {getVisibilityLabel(app.visibility)}
-                          </p>
+                    <ArrowLeft className="h-5 w-5" strokeWidth={2.2} />
+                  </button>
+                  <AppLogo
+                    name={selectedAnalyticsApp.name}
+                    logoUrl={selectedAnalyticsApp.logoUrl}
+                    logoGradient={selectedAnalyticsApp.logoGradient}
+                    size="sm"
+                    shape="square"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-base sm:text-lg text-[#0f172a] leading-tight truncate">
+                      {selectedAnalyticsApp.name}
+                    </h2>
+                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                      {selectedAnalyticsApp.category} ·{' '}
+                      {getVisibilityLabel(selectedAnalyticsApp.visibility)}
+                    </p>
+                  </div>
+                </div>
+                {onUpdateApp && (
+                  <button
+                    type="button"
+                    onClick={() => openEditApp(selectedAnalyticsApp)}
+                    className="secondary-btn h-[38px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
+                )}
+              </div>
+
+              {/* Date Range Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {ANALYTICS_RANGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setAnalyticsRange(opt.id);
+                      setSelectedAppTrendDayKey(null);
+                    }}
+                    className={`h-[38px] px-4 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer border ${
+                      analyticsRange === opt.id
+                        ? 'autoplay-btn border-blue-700/60'
+                        : 'secondary-btn'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Single-App 4 KPI Cards */}
+              <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[118px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Auto Play</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-[#0266b8] tabular-nums leading-none mt-2">
+                    {(analyticsRange === 'all'
+                      ? selectedAnalyticsApp.autoPlays
+                      : selectedAppDailySeries.totals.autoPlays
+                    ).toLocaleString()}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {analyticsRange === 'all'
+                      ? `${(selectedAnalyticsApp.uniqueAutoPlayUsers?.length || 0).toLocaleString()} unique players`
+                      : `Selected ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label} plays`}
+                  </p>
+                </div>
+
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[118px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Use Time</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums leading-none mt-2">
+                    {formatUsageDuration(
+                      analyticsRange === 'all'
+                        ? selectedAnalyticsApp.usageSeconds || 0
+                        : selectedAppDailySeries.totals.usageSeconds
+                    )}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {analyticsRange === 'all'
+                      ? 'Total active duration'
+                      : `Selected ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label} duration`}
+                  </p>
+                </div>
+
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[118px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Rating</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-amber-600 tabular-nums leading-none mt-2">
+                    {selectedAppRatingSummary.count > 0
+                      ? `${selectedAppRatingSummary.average.toFixed(1)} ★`
+                      : '0.0 ★'}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {selectedAppRatingSummary.count > 0
+                      ? `From ${selectedAppRatingSummary.count} ratings`
+                      : 'No ratings yet'}
+                  </p>
+                </div>
+
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[118px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Reviews</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-[#0f172a] tabular-nums leading-none mt-2">
+                    {selectedAppRatingSummary.count.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {selectedAppRatingSummary.writtenReviews.filter((r) => Boolean(r.comment?.trim())).length}{' '}
+                    written reviews
+                  </p>
+                </div>
+              </div>
+
+              {/* 5-Star to 1-Star Distribution Bars */}
+              <section className="surface-card rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                      Rating Breakdown
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      5-star to 1-star distribution across all viewers
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-sm font-bold text-amber-600 tabular-nums shrink-0">
+                    <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                    {selectedAppRatingSummary.average.toFixed(1)}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {([5, 4, 3, 2, 1] as const).map((star) => {
+                    const starCount = selectedAppRatingSummary.distribution[star];
+                    const pct =
+                      selectedAppRatingSummary.count > 0
+                        ? Math.round((starCount / selectedAppRatingSummary.count) * 100)
+                        : 0;
+                    return (
+                      <div key={star} className="flex items-center gap-3">
+                        <span className="w-10 text-xs font-bold text-[#0f172a] tabular-nums shrink-0 inline-flex items-center gap-1">
+                          {star}
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                        </span>
+                        <div className="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-amber-400 transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
+                        <span className="w-12 text-right text-xs font-semibold text-slate-600 tabular-nums shrink-0">
+                          {starCount}
+                        </span>
                       </div>
-                      {onUpdateApp && (
-                        <button
-                          type="button"
-                          onClick={() => openEditApp(app)}
-                          className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          Edit
-                        </button>
-                      )}
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Single-App Daily Activity Trend */}
+              <DailyActivityTrendCard
+                title="App Daily Activity"
+                points={selectedAppDailySeries.points}
+                activeRows={selectedAppDailySeries.activeRows}
+                metric={appTrendMetric}
+                metricOptions={[
+                  { id: 'autoPlays', label: 'Auto Play' },
+                  { id: 'usageSeconds', label: 'Use Time' },
+                  { id: 'ratingsCount', label: 'Ratings' },
+                ]}
+                onMetricChange={(m) => {
+                  setAppTrendMetric(m as AppTrendMetric);
+                  setSelectedAppTrendDayKey(null);
+                }}
+                selectedDayKey={selectedAppTrendDayKey}
+                onSelectDayKey={setSelectedAppTrendDayKey}
+                showSupport={false}
+                showJoin={false}
+              />
+
+              {/* Written Viewer Reviews Preview */}
+              <section className="surface-card rounded-2xl p-5 space-y-3">
+                <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
+                  Recent Viewer Reviews
+                </h3>
+                {selectedAppRatingSummary.writtenReviews.length === 0 ? (
+                  <p className="text-xs sm:text-sm text-slate-500 py-3 text-center">
+                    No viewer ratings or reviews submitted yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {selectedAppRatingSummary.writtenReviews.slice(0, 10).map((rev) => (
+                      <div
+                        key={rev.userId}
+                        className="rounded-xl bg-slate-50 border border-slate-200/90 p-3.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-xs sm:text-sm text-[#0f172a] truncate">
+                            {rev.userName || 'Viewer'}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-500 shrink-0">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <Star
+                                key={n}
+                                className={`h-3.5 w-3.5 ${
+                                  n <= rev.stars
+                                    ? 'fill-amber-400 text-amber-500'
+                                    : 'text-slate-300'
+                                }`}
+                              />
+                            ))}
+                          </span>
+                        </div>
+                        {rev.comment?.trim() && (
+                          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                            {rev.comment}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          ) : (
+            /* CHANNEL OVERVIEW ANALYTICS */
+            <>
+              {/* Date Range Filter Pills */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                  {ANALYTICS_RANGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setAnalyticsRange(opt.id);
+                        setSelectedTrendDayKey(null);
+                      }}
+                      className={`h-[38px] px-4 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer border ${
+                        analyticsRange === opt.id
+                          ? 'autoplay-btn border-blue-700/60'
+                          : 'secondary-btn'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Strict 3-Row Top KPI Grid */}
+              <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+                {isMonetized ? (
+                  <>
+                    {/* Row 1 Left: Join */}
+                    <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                      <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Join</p>
+                      <p className="font-sans text-2xl sm:text-3xl font-bold text-indigo-700 tabular-nums leading-none mt-2">
+                        {joinersCount.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                        {analyticsRange !== 'all' && channelDailySeries.totals.joins > 0
+                          ? `+${channelDailySeries.totals.joins} in ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label}`
+                          : 'Total joiners'}
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/80">
-                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
-                        <p className="text-[10px] font-medium text-slate-500">Auto Plays</p>
-                        <p className="text-sm font-bold text-[#0266b8] tabular-nums">
-                          {app.autoPlays.toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
-                        <p className="text-[10px] font-medium text-slate-500">Unique Plays</p>
-                        <p className="text-sm font-bold text-[#0f172a] tabular-nums">
-                          {appUnique.toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
-                        <p className="text-[10px] font-medium text-slate-500">Usage Time</p>
-                        <p className="text-sm font-bold text-emerald-700 tabular-nums">
-                          {appUsageLabel}
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
-                        <p className="text-[10px] font-medium text-slate-500">Rating</p>
-                        <p className="text-sm font-bold text-amber-600 tabular-nums">
-                          {ratingsVals.length > 0
-                            ? `${ratingAvg.toFixed(1)} ★ (${ratingsVals.length})`
-                            : '—'}
-                        </p>
-                      </div>
+                    {/* Row 1 Right: Support */}
+                    <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                      <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                        Support
+                      </p>
+                      <p className="font-sans text-2xl sm:text-3xl font-bold text-pink-700 tabular-nums leading-none mt-2">
+                        {channel.supporters.toLocaleString()}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                        {analyticsRange !== 'all' && channelDailySeries.totals.supports > 0
+                          ? `+${channelDailySeries.totals.supports} in ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label}`
+                          : 'Total supports'}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  /* NOT Monetized — Row 1 Full Width: Support */
+                  <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[118px] col-span-2 flex flex-col justify-between">
+                    <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                      Support
+                    </p>
+                    <p className="font-sans text-3xl font-bold text-pink-700 tabular-nums leading-none mt-2">
+                      {channel.supporters.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                      {analyticsRange !== 'all' && channelDailySeries.totals.supports > 0
+                        ? `+${channelDailySeries.totals.supports} new in ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label} · Total channel supporters`
+                        : 'Total channel supporters'}
+                    </p>
+                  </div>
+                )}
+
+                {/* Row 2 Left: Releases (Keep exact "Releases" label) */}
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Releases</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-[#0f172a] tabular-nums leading-none mt-2">
+                    {channelApps.length.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    Published apps &amp; games
+                  </p>
+                </div>
+
+                {/* Row 2 Right: Auto Play */}
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                    Auto Play
+                  </p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-[#0266b8] tabular-nums leading-none mt-2">
+                    {(analyticsRange === 'all'
+                      ? totalAutoPlays
+                      : channelDailySeries.totals.autoPlays
+                    ).toLocaleString()}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {analyticsRange === 'all'
+                      ? `${uniqueAutoPlays.toLocaleString()} unique players`
+                      : `Last ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label} plays`}
+                  </p>
+                </div>
+
+                {/* Row 3 Left: Rating */}
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Rating</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-amber-600 tabular-nums leading-none mt-2">
+                    {channelRatingSummary.count > 0
+                      ? `${channelRatingSummary.average.toFixed(1)} ★`
+                      : '0.0 ★'}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {channelRatingSummary.count > 0
+                      ? `${channelRatingSummary.count} ${channelRatingSummary.count === 1 ? 'review' : 'reviews'}`
+                      : 'No ratings yet'}
+                  </p>
+                </div>
+
+                {/* Row 3 Right: Use Time */}
+                <div className="surface-card rounded-2xl p-4 sm:p-5 min-h-[120px] flex flex-col justify-between">
+                  <p className="text-xs font-semibold text-slate-500 whitespace-nowrap">Use Time</p>
+                  <p className="font-sans text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums leading-none mt-2">
+                    {formatUsageDuration(
+                      analyticsRange === 'all'
+                        ? totalUsageSeconds
+                        : channelDailySeries.totals.usageSeconds
+                    )}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 tabular-nums mt-2 truncate">
+                    {analyticsRange === 'all'
+                      ? `${totalUsageMinutes.toLocaleString()} min total`
+                      : `Last ${ANALYTICS_RANGE_OPTIONS.find((r) => r.id === analyticsRange)?.label} duration`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Subtle Earnings Balance Card for Monetized Channels */}
+              {isMonetized && (
+                <section className="surface-card rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-11 w-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Wallet className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Earnings Balance · {earningsCurrency.code}
+                      </p>
+                      <p className="font-sans text-lg sm:text-xl font-bold text-[#0f172a] tabular-nums mt-0.5 truncate">
+                        {earningsCurrency.code === 'INR'
+                          ? formatINR(balanceINR)
+                          : `~${formatCurrencyAmount(convertedDisplayAmount, earningsCurrency.code, earningsCurrency.symbol)}`}
+                        {earningsCurrency.code !== 'INR' && (
+                          <span className="text-xs font-medium text-slate-500 ml-2">
+                            ({formatINR(balanceINR)})
+                          </span>
+                        )}
+                      </p>
                     </div>
                   </div>
-                );
-              })
-            )}
-          </section>
+                  <button
+                    type="button"
+                    onClick={() => setTab('monetization')}
+                    className="secondary-btn h-[38px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    Earning
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </section>
+              )}
+
+              {/* Daily Activity Trend Section (Pure CSS Bars + Date-by-Date Summary) */}
+              <DailyActivityTrendCard
+                title="Daily Activity Trend"
+                points={channelDailySeries.points}
+                activeRows={channelDailySeries.activeRows}
+                metric={trendMetric}
+                metricOptions={[
+                  { id: 'autoPlays', label: 'Auto Play' },
+                  { id: 'usageSeconds', label: 'Use Time' },
+                  { id: 'supports', label: 'Support' },
+                  ...(isMonetized ? [{ id: 'joins', label: 'Join' }] : []),
+                  { id: 'ratingsCount', label: 'Ratings' },
+                ]}
+                onMetricChange={(m) => {
+                  setTrendMetric(m as ChannelTrendMetric);
+                  setSelectedTrendDayKey(null);
+                }}
+                selectedDayKey={selectedTrendDayKey}
+                onSelectDayKey={setSelectedTrendDayKey}
+                showSupport
+                showJoin={isMonetized}
+              />
+
+              {/* Per-App Analytics List */}
+              <section className="surface-card rounded-2xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-bold text-base text-[#0f172a]">
+                      Per-App Analytics ({channelApps.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Tap any app for daily trends and 5-star rating breakdown.
+                    </p>
+                  </div>
+                </div>
+
+                {channelApps.length === 0 ? (
+                  <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 px-4 py-6 text-center">
+                    <p className="text-sm font-medium text-slate-600">
+                      Publish an app from your channel to see per-app analytics.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {channelApps.map((app) => {
+                      const summary = getAppRatingSummary(app);
+                      const usageLabel = formatUsageDuration(app.usageSeconds || 0);
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAnalyticsAppId(app.id);
+                            setSelectedAppTrendDayKey(null);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="w-full text-left p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200 transition-colors active:scale-[0.99] cursor-pointer space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <AppLogo
+                                name={app.name}
+                                logoUrl={app.logoUrl}
+                                logoGradient={app.logoGradient}
+                                size="sm"
+                                shape="square"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">
+                                  {app.name}
+                                </p>
+                                <p className="text-[11px] font-medium text-slate-500 mt-0.5 truncate">
+                                  {app.category} · {getVisibilityLabel(app.visibility)}
+                                </p>
+                              </div>
+                            </div>
+                            <ChevronRight className="h-4.5 w-4.5 text-slate-400 shrink-0" />
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/80">
+                            <div>
+                              <p className="text-[10px] font-medium text-slate-500">Auto Play</p>
+                              <p className="text-xs sm:text-sm font-bold text-[#0266b8] tabular-nums mt-0.5">
+                                {app.autoPlays.toLocaleString()}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-medium text-slate-500">Use Time</p>
+                              <p className="text-xs sm:text-sm font-bold text-emerald-700 tabular-nums mt-0.5">
+                                {usageLabel}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-medium text-slate-500">Rating</p>
+                              <p className="text-xs sm:text-sm font-bold text-amber-600 tabular-nums mt-0.5 truncate">
+                                {summary.count > 0
+                                  ? `${summary.average.toFixed(1)} ★ (${summary.count})`
+                                  : 'No ratings'}
+                              </p>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </div>
       )}
 
@@ -2475,5 +2935,173 @@ function BlueProgressRow({
       </div>
       <p className="text-[11px] text-blue-100 tabular-nums">{detail}</p>
     </div>
+  );
+}
+
+function DailyActivityTrendCard({
+  title,
+  points,
+  activeRows,
+  metric,
+  metricOptions,
+  onMetricChange,
+  selectedDayKey,
+  onSelectDayKey,
+  showSupport,
+  showJoin,
+}: {
+  title: string;
+  points: DailySeriesPoint[];
+  activeRows: DailySeriesPoint[];
+  metric: ChannelTrendMetric;
+  metricOptions: { id: string; label: string }[];
+  onMetricChange: (metricId: string) => void;
+  selectedDayKey: string | null;
+  onSelectDayKey: (dayKey: string | null) => void;
+  showSupport: boolean;
+  showJoin: boolean;
+}) {
+  const getMetricValue = (row: DailySeriesPoint) => {
+    if (metric === 'autoPlays') return row.autoPlays;
+    if (metric === 'usageSeconds') return Math.round(row.usageSeconds / 60);
+    if (metric === 'supports') return row.supports;
+    if (metric === 'joins') return row.joins;
+    return row.ratingsCount;
+  };
+
+  const formatMetricValue = (row: DailySeriesPoint) => {
+    if (metric === 'autoPlays') return `${row.autoPlays.toLocaleString()} plays`;
+    if (metric === 'usageSeconds') return formatUsageDuration(row.usageSeconds);
+    if (metric === 'supports') return `${row.supports.toLocaleString()} support`;
+    if (metric === 'joins') return `${row.joins.toLocaleString()} join`;
+    return `${row.ratingsCount.toLocaleString()} ratings`;
+  };
+
+  const maxVal = Math.max(1, ...points.map((p) => getMetricValue(p)));
+  const hasAnyMetricActivity = points.some((p) => getMetricValue(p) > 0);
+  const selectedPoint =
+    (selectedDayKey ? points.find((p) => p.dateKey === selectedDayKey) : null) ||
+    [...points].reverse().find((p) => getMetricValue(p) > 0) ||
+    null;
+
+  const barColorClass =
+    metric === 'usageSeconds'
+      ? 'bg-emerald-600'
+      : metric === 'supports'
+        ? 'bg-pink-600'
+        : metric === 'joins'
+          ? 'bg-indigo-600'
+          : metric === 'ratingsCount'
+            ? 'bg-amber-500'
+            : 'bg-[#0266b8]';
+
+  // Keep compact visual density on 90D mobile by showing up to last 30 bars if points > 35 while totals reflect full range
+  const displayPoints = points.length > 35 ? points.slice(points.length - 30) : points;
+
+  return (
+    <section className="surface-card rounded-2xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">{title}</h3>
+        {selectedPoint && hasAnyMetricActivity && (
+          <span className="text-xs font-semibold text-slate-600 tabular-nums">
+            {selectedPoint.label} · {formatMetricValue(selectedPoint)}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {metricOptions.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onMetricChange(opt.id)}
+            className={`h-[34px] px-3 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+              metric === opt.id ? 'install-btn border-indigo-700/60' : 'secondary-btn'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {activeRows.length === 0 ? (
+        <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 px-4 py-6 text-center">
+          <p className="text-xs sm:text-sm font-medium text-slate-500">
+            No activity recorded in this period yet.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Pure CSS/HTML Bar Chart */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 pt-4 pb-2.5 space-y-2">
+            <div className="h-28 flex items-end gap-1 sm:gap-1.5">
+              {displayPoints.map((pt) => {
+                const val = getMetricValue(pt);
+                const heightPct = val > 0 ? Math.max(10, Math.round((val / maxVal) * 100)) : 0;
+                const isSelected = selectedPoint?.dateKey === pt.dateKey;
+                return (
+                  <button
+                    key={pt.dateKey}
+                    type="button"
+                    onClick={() => onSelectDayKey(pt.dateKey)}
+                    title={`${pt.label}: ${formatMetricValue(pt)}`}
+                    className="flex-1 h-full flex flex-col justify-end items-center group cursor-pointer focus:outline-none"
+                  >
+                    <span
+                      className={`w-full rounded-t-md transition-all ${
+                        val > 0
+                          ? `${barColorClass} ${isSelected ? 'opacity-100 ring-2 ring-slate-900/20' : 'opacity-80 group-hover:opacity-100'}`
+                          : 'h-[3px] rounded-full bg-slate-200'
+                      }`}
+                      style={val > 0 ? { height: `${heightPct}%` } : undefined}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            {displayPoints.length > 1 && (
+              <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 tabular-nums pt-1 border-t border-slate-200/70">
+                <span>{displayPoints[0].label}</span>
+                <span>{displayPoints[Math.floor(displayPoints.length / 2)].label}</span>
+                <span>{displayPoints[displayPoints.length - 1].label}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Date-by-Date Summary List */}
+          <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto pr-0.5">
+            {activeRows.slice(0, 30).map((row) => {
+              const parts: string[] = [];
+              if (row.autoPlays > 0) {
+                parts.push(`${row.autoPlays.toLocaleString()} ${row.autoPlays === 1 ? 'play' : 'plays'}`);
+              }
+              if (row.usageSeconds > 0) {
+                parts.push(formatUsageDuration(row.usageSeconds));
+              }
+              if (showSupport && row.supports > 0) {
+                parts.push(`${row.supports.toLocaleString()} support`);
+              }
+              if (showJoin && row.joins > 0) {
+                parts.push(`${row.joins.toLocaleString()} join`);
+              }
+              if (row.ratingsCount > 0) {
+                parts.push(`${row.ratingsCount.toLocaleString()} ${row.ratingsCount === 1 ? 'rating' : 'ratings'}`);
+              }
+              return (
+                <div
+                  key={row.dateKey}
+                  className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-semibold text-[#0f172a] shrink-0">{row.label}</span>
+                  <span className="text-slate-600 font-medium tabular-nums text-right truncate">
+                    {parts.join(' • ')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
