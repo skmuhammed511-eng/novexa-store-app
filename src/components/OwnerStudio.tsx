@@ -53,6 +53,9 @@ import {
   Channel,
   ChannelAppeal,
   DEFAULT_GUIDELINES,
+  getChannelBalanceINR,
+  getCurrencyForCountry,
+  getEffectiveGuidelineState,
   getVisibilityLabel,
   GUIDELINE_LABELS,
   GuidelineKey,
@@ -65,6 +68,12 @@ import {
   StoreApp,
   SupportTicket,
 } from '../types/store';
+import {
+  convertFromINR,
+  formatCurrencyAmount,
+  formatINR,
+  useDailyInrRates,
+} from '../utils/currencyUtils';
 import { AppLogo } from './AppLogo';
 import { AppSelectModal, SelectFieldTrigger } from './AppPickers';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
@@ -196,6 +205,7 @@ export function OwnerStudio({
   >(null);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const fxRatesPayload = useDailyInrRates();
 
   // Real Firebase Auth login — Exact official email + password ONLY (no password reset, no chips, no hints)
   const handleLogin = async (e: FormEvent) => {
@@ -295,6 +305,7 @@ export function OwnerStudio({
       onToast('Enter channel name and mixed-case handle.');
       return;
     }
+    const nowIso = new Date().toISOString();
     const ch: Channel = {
       id: `ch-off-${Date.now().toString(36)}`,
       ownerUserId: 'OWNER',
@@ -308,12 +319,19 @@ export function OwnerStudio({
       country: 'Global',
       gender: 'Prefer not to say',
       birthday: '1995-01-01',
-      joinDate: new Date().toISOString(),
+      dobSetAt: nowIso,
+      dobEditCount: 0,
+      dobLocked: false,
+      joinDate: nowIso,
       supporters: 0,
       supportedBy: [],
       totalViews: 0,
       totalAutoPlays: 0,
       totalUsageSeconds: 0,
+      balanceINR: 0,
+      pendingINR: 0,
+      lifetimeEarningsINR: 0,
+      payoutHistory: [],
       guidelines: { ...DEFAULT_GUIDELINES },
       monetized: false,
       suspended: false,
@@ -1251,7 +1269,7 @@ export function OwnerStudio({
         </div>
       )}
 
-      {/* 3. Manage Channels & 5 Guidelines */}
+      {/* 3. Manage Channels & 6 Guidelines */}
       {tab === 'channels' && (
         <div className="space-y-4">
           {channels.length === 0 ? (
@@ -1262,8 +1280,11 @@ export function OwnerStudio({
             channels.map((ch) => {
               const badge = getHighestBadge(ch.supporters);
               const isMonetized = Boolean(ch.monetized);
-              const allFiveViolated = areAllGuidelinesViolated(ch.guidelines);
-              const canShowDemonetize = !ch.isOfficial && isMonetized && allFiveViolated;
+              const allSixViolated = areAllGuidelinesViolated(ch.guidelines, ch);
+              const canShowDemonetize = !ch.isOfficial && isMonetized && allSixViolated;
+              const chBalanceINR = getChannelBalanceINR(ch);
+              const chCurr = getCurrencyForCountry(ch.country);
+              const chConverted = convertFromINR(chBalanceINR, chCurr.code, fxRatesPayload.rates);
               return (
                 <section key={ch.id} className="surface-card rounded-2xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1294,6 +1315,12 @@ export function OwnerStudio({
                           {ch.isOfficial
                             ? `${ch.handle} · Official`
                             : `${ch.handle} · ${ch.supporters.toLocaleString()} supports`}
+                        </p>
+                        <p className="font-sans text-[11px] text-slate-500 tabular-nums truncate">
+                          Balance: {formatINR(chBalanceINR)}
+                          {chCurr.code !== 'INR' &&
+                            !isOfficialCompanyDtcChannel(ch) &&
+                            ` · ~${formatCurrencyAmount(chConverted.amount, chCurr.code, chCurr.symbol)} (${chCurr.code})`}
                         </p>
                       </div>
                     </div>
@@ -1349,7 +1376,7 @@ export function OwnerStudio({
                   ) : (
                     <div className="space-y-2">
                       {GUIDELINE_LABELS.map((item) => {
-                        const current = ch.guidelines[item.key] || 'none';
+                        const current = getEffectiveGuidelineState(ch, item.key);
                         return (
                           <div
                             key={item.key}
@@ -1406,7 +1433,7 @@ export function OwnerStudio({
                 </h2>
                 <p className="text-xs text-emerald-50/90 mt-0.5 leading-relaxed">
                   Displayed independently next to a channel name once monetization is active and all
-                  5 guidelines are clean. Checkered corners clipped with circular CSS mask.
+                  6 guidelines are clean. Checkered corners clipped with circular CSS mask.
                 </p>
               </div>
             </div>
@@ -1691,13 +1718,13 @@ export function OwnerStudio({
           const flaggedOrSuspendedCount = channels.filter(
             (c) =>
               Boolean(c.suspended) ||
-              GUIDELINE_LABELS.some((item) => (c.guidelines[item.key] || 'none') !== 'none')
+              GUIDELINE_LABELS.some((item) => getEffectiveGuidelineState(c, item.key) !== 'none')
           ).length;
 
           const q = manageQuery.trim().toLowerCase();
           const filteredChannels = channels.filter((ch) => {
             const hasViolation = GUIDELINE_LABELS.some(
-              (item) => (ch.guidelines[item.key] || 'none') !== 'none'
+              (item) => getEffectiveGuidelineState(ch, item.key) !== 'none'
             );
             if (manageFilter === 'monetized' && !ch.monetized) return false;
             if (manageFilter === 'flagged' && !hasViolation) return false;
@@ -1807,10 +1834,13 @@ export function OwnerStudio({
                     const badge = getHighestBadge(ch.supporters);
                     const isMonetized = Boolean(ch.monetized);
                     const violationCount = GUIDELINE_LABELS.filter(
-                      (item) => (ch.guidelines[item.key] || 'none') !== 'none'
+                      (item) => getEffectiveGuidelineState(ch, item.key) !== 'none'
                     ).length;
-                    const allFiveViolated = areAllGuidelinesViolated(ch.guidelines);
-                    const canShowDemonetize = !ch.isOfficial && isMonetized && allFiveViolated;
+                    const allSixViolated = areAllGuidelinesViolated(ch.guidelines, ch);
+                    const canShowDemonetize = !ch.isOfficial && isMonetized && allSixViolated;
+                    const chBalanceINR = getChannelBalanceINR(ch);
+                    const chCurr = getCurrencyForCountry(ch.country);
+                    const chConverted = convertFromINR(chBalanceINR, chCurr.code, fxRatesPayload.rates);
                     const isSpamFlagged = ch.guidelines.spamFakeEngagement === 'flag';
                     const chAppsCount = apps.filter((a) => a.channelId === ch.id).length;
                     const joinersList = Array.isArray(ch.joiners) ? ch.joiners : [];
@@ -1851,7 +1881,13 @@ export function OwnerStudio({
                               <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
                                 {chAppsCount} apps · {ch.supporters.toLocaleString()} supports ·{' '}
                                 {joinersList.length} joiners
-                                {!ch.isOfficial && ` · ${violationCount}/5 flags`}
+                                {!ch.isOfficial && ` · ${violationCount}/6 flags`}
+                              </p>
+                              <p className="font-sans text-[11px] text-emerald-700 font-medium tabular-nums truncate">
+                                {formatINR(chBalanceINR)}
+                                {chCurr.code !== 'INR' &&
+                                  !isOfficialCompanyDtcChannel(ch) &&
+                                  ` · ~${formatCurrencyAmount(chConverted.amount, chCurr.code, chCurr.symbol)} (${chCurr.code})`}
                               </p>
                             </div>
                           </div>
@@ -1872,7 +1908,7 @@ export function OwnerStudio({
                               : ch.suspended
                                 ? 'Suspended'
                                 : violationCount > 0
-                                  ? `${violationCount}/5 Flag`
+                                  ? `${violationCount}/6 Flag`
                                   : 'Clean'}
                           </span>
                         </div>
@@ -1939,7 +1975,7 @@ export function OwnerStudio({
                                   flagsOpen ? 'install-btn' : 'secondary-btn'
                                 }`}
                               >
-                                <SlidersHorizontal className="h-3 w-3" /> Flags ({violationCount}/5)
+                                <SlidersHorizontal className="h-3 w-3" /> Flags ({violationCount}/6)
                               </button>
 
                               {ch.suspended && (
@@ -1973,11 +2009,11 @@ export function OwnerStudio({
                           )}
                         </div>
 
-                        {/* Expanded 5-Guideline Flag Controls */}
+                        {/* Expanded 6-Guideline Flag Controls */}
                         {flagsOpen && !ch.isOfficial && (
                           <div className="space-y-1.5 pt-2 border-t border-slate-100">
                             {GUIDELINE_LABELS.map((item) => {
-                              const current = ch.guidelines[item.key] || 'none';
+                              const current = getEffectiveGuidelineState(ch, item.key);
                               return (
                                 <div
                                   key={item.key}

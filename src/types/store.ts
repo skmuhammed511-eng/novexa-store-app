@@ -92,8 +92,8 @@ export const GUIDELINE_LABELS: { key: GuidelineKey; label: string; description: 
   },
   {
     key: 'ageEligibility',
-    label: 'Age & Account Eligibility',
-    description: 'Accurate birth date and eligible creator age (14.5+ years).',
+    label: 'Minimum Age Requirement (15+)',
+    description: 'Creator must be at least 15 years old with an accurate date of birth.',
   },
 ];
 
@@ -133,6 +133,13 @@ export interface ChannelJoiner {
   joinedAt: string;
 }
 
+export interface PayoutRecord {
+  id: string;
+  amountINR: number;
+  date: string;
+  status: string;
+}
+
 export interface Channel {
   id: string;
   ownerUserId: string;
@@ -148,7 +155,9 @@ export interface Channel {
   gender: string;
   birthday: string;
   birthdayUpdatedAt?: string;
-  ageVerificationStatus?: 'none' | 'selfie-checked';
+  dobSetAt?: string;
+  dobEditCount?: number;
+  dobLocked?: boolean;
   joinDate: string;
   supporters: number;
   supportedBy: string[];
@@ -159,6 +168,10 @@ export interface Channel {
   totalUsageSeconds: number;
   guidelines: AccountGuidelines;
   monetized: boolean;
+  balanceINR?: number;
+  pendingINR?: number;
+  lifetimeEarningsINR?: number;
+  payoutHistory?: PayoutRecord[];
   estimatedEarnings?: number;
   suspended?: boolean;
   isOfficial?: boolean; // Hides public support count while still allowing support
@@ -227,6 +240,9 @@ export interface NovexaAccount {
   avatarUrl: string;
   avatarGradient: string;
   birthday?: string;
+  dobSetAt?: string;
+  dobEditCount?: number;
+  dobLocked?: boolean;
   gender?: string;
   country?: string;
 }
@@ -493,20 +509,21 @@ export function getVisibilityLabel(vis?: AppVisibility): 'Public' | 'Unlisted' |
   return 'Public';
 }
 
-/** Calculates exact age in fractional years (e.g. 14.5 = 14 years 6 months). */
-export function calculateExactAgeYears(birthday: string): number {
-  if (!birthday) return 0;
-  const dob = new Date(`${birthday}T00:00:00`);
-  if (Number.isNaN(dob.getTime())) return 0;
+/** Returns true if birthday (YYYY-MM-DD) is at least 15 full years ago today. */
+export function isAtLeast15(birthday: string): boolean {
+  if (!birthday) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday.trim());
+  const dob = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(birthday);
+  if (Number.isNaN(dob.getTime())) return false;
   const now = new Date();
-  const diffMs = now.getTime() - dob.getTime();
-  if (diffMs <= 0) return 0;
-  return diffMs / (365.2425 * 24 * 60 * 60 * 1000);
-}
-
-/** Returns true if birthday is at least 14.5 years (14 years 6 months) ago. */
-export function isAgeEligible14Half(birthday: string): boolean {
-  return calculateExactAgeYears(birthday) >= 14.5;
+  let age = now.getFullYear() - dob.getFullYear();
+  const monthDiff = now.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age >= 15;
 }
 
 export const DEFAULT_GUIDELINES: AccountGuidelines = {
@@ -518,7 +535,31 @@ export const DEFAULT_GUIDELINES: AccountGuidelines = {
   ageEligibility: 'none',
 };
 
-export function areAllGuidelinesClean(g: AccountGuidelines): boolean {
+/** Returns true if channel is underage (<15) or Guideline #6 is manually flagged/warned. */
+export function getEffectiveChannelAgeViolation(
+  channel?: Pick<Channel, 'isOfficial' | 'name' | 'handle' | 'birthday' | 'guidelines'> | null
+): boolean {
+  if (!channel || channel.isOfficial || isOfficialCompanyDtcChannel(channel)) return false;
+  if (channel.birthday && !isAtLeast15(channel.birthday)) return true;
+  return (channel.guidelines?.ageEligibility || 'none') !== 'none';
+}
+
+export function getEffectiveGuidelineState(
+  channel: Pick<Channel, 'isOfficial' | 'name' | 'handle' | 'birthday' | 'guidelines'>,
+  key: GuidelineKey
+): GuidelineState {
+  if (channel.isOfficial || isOfficialCompanyDtcChannel(channel)) return 'none';
+  if (key === 'ageEligibility' && channel.birthday && !isAtLeast15(channel.birthday)) {
+    return 'flag';
+  }
+  return channel.guidelines?.[key] || 'none';
+}
+
+export function areAllGuidelinesClean(
+  g: AccountGuidelines,
+  channel?: Pick<Channel, 'isOfficial' | 'name' | 'handle' | 'birthday' | 'guidelines'> | null
+): boolean {
+  if (channel && getEffectiveChannelAgeViolation(channel)) return false;
   return (
     (g.spamFakeEngagement || 'none') === 'none' &&
     (g.maliciousHarmfulLinks || 'none') === 'none' &&
@@ -529,15 +570,54 @@ export function areAllGuidelinesClean(g: AccountGuidelines): boolean {
   );
 }
 
-export function areAllGuidelinesViolated(g: AccountGuidelines): boolean {
+export function areAllGuidelinesViolated(
+  g: AccountGuidelines,
+  channel?: Pick<Channel, 'isOfficial' | 'name' | 'handle' | 'birthday' | 'guidelines'> | null
+): boolean {
+  const ageViolated = channel
+    ? getEffectiveChannelAgeViolation(channel)
+    : (g.ageEligibility || 'none') !== 'none';
   return (
     (g.spamFakeEngagement || 'none') !== 'none' &&
     (g.maliciousHarmfulLinks || 'none') !== 'none' &&
     (g.copiedCopyrightedApps || 'none') !== 'none' &&
     (g.safetyPolicyViolations || 'none') !== 'none' &&
     (g.communityConduct || 'none') !== 'none' &&
-    (g.ageEligibility || 'none') !== 'none'
+    ageViolated
   );
+}
+
+export function getChannelDobLockState(
+  channel?: Pick<Channel, 'birthday' | 'birthdayUpdatedAt' | 'dobSetAt' | 'dobEditCount' | 'dobLocked' | 'joinDate'> | null,
+  isOwner = false
+): { canEdit: boolean; editUsed: boolean; expired24h: boolean; isLocked: boolean } {
+  if (isOwner) {
+    return { canEdit: true, editUsed: false, expired24h: false, isLocked: false };
+  }
+  if (!channel || !channel.birthday) {
+    return { canEdit: true, editUsed: false, expired24h: false, isLocked: false };
+  }
+  const editUsed = (channel.dobEditCount ?? 0) >= 1;
+  const anchorRaw = channel.dobSetAt || channel.birthdayUpdatedAt || channel.joinDate || '';
+  const anchorMs = Date.parse(anchorRaw);
+  const expired24h = Number.isFinite(anchorMs)
+    ? Date.now() - anchorMs >= 24 * 60 * 60 * 1000
+    : true;
+  const isLocked = Boolean(channel.dobLocked) || editUsed || expired24h;
+  return {
+    canEdit: !isLocked,
+    editUsed,
+    expired24h,
+    isLocked,
+  };
+}
+
+export function getChannelBalanceINR(
+  channel?: Pick<Channel, 'balanceINR' | 'estimatedEarnings'> | null
+): number {
+  if (!channel) return 0;
+  const raw = channel.balanceINR ?? channel.estimatedEarnings ?? 0;
+  return Number.isFinite(Number(raw)) ? Number(raw) : 0;
 }
 
 /**
@@ -557,7 +637,7 @@ export function isOfficialCompanyDtcChannel(
 }
 
 export const RESERVED_BRAND_ERROR =
-  "This name or handle contains a reserved brand term ('Novexa') and cannot be used. Please choose another name.";
+  "This name contains a reserved official brand or founder name ('Novexa' / 'Abul Hasan') and cannot be used. Please choose another name.";
 
 export const RESERVED_BRAND_PASSWORD_WARNING =
   "Security tip: Avoid using 'Novexa' in your password for better protection.";
@@ -570,32 +650,47 @@ const RESERVED_ENGLISH_VARIANTS = [
   'nobexsa',
   'novaxa',
   'novexia',
+  'novixa',
+  'novika',
+  'noviksa',
   'novex',
   'novksa',
   'novx',
   'novexaa',
   'novexxa',
+  'abulhasan',
+  'abuhasan',
+  'abulhassan',
+  'aboolhasan',
+  'abulhossain',
+  'abulhasn',
 ];
 
 const RESERVED_BENGALI_VARIANTS = [
   'নোভেক্সা',
   'নভেক্সা',
   'নভিক্সা',
+  'নোভিক্সা',
+  'নোভিক্স',
   'নোবিক্সা',
   'নোবক্সা',
   'নোভেক্স',
   'নোবিক্স',
+  'আবুলহাসান',
+  'আবুলহাসন',
+  'আবুলহোসেন',
+  'অবুলহাসান',
 ];
 
 const SEPARATOR_REGEX =
   /[\s\u200B-\u200D\uFEFF\u00A0._\-/\\|,;:!?()[\]{}'"+*~`^#%&=<>\u2010-\u2015]+/g;
 
-function mapLookalikes(text: string): string {
+function mapLookalikes(text: string, oneAs: 'i' | 'l' = 'i'): string {
   return text
     .toLowerCase()
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/0/g, 'o')
-    .replace(/1/g, 'i')
+    .replace(/1/g, oneAs)
     .replace(/3/g, 'e')
     .replace(/4/g, 'a')
     .replace(/5/g, 's')
@@ -621,28 +716,43 @@ function editDistance(a: string, b: string): number {
 }
 
 /**
- * Checks if an input contains the reserved "Novexa" brand name or close lookalikes/misspellings
- * in English (with separator stripping + digit/symbol lookalike mapping + edit-distance 1 typo check)
- * or Bengali.
+ * Checks if an input contains reserved "Novexa" / "Abul Hasan" official brand or founder terms,
+ * including case variations, trailing/embedded numbers, separators, lookalikes, and Bengali forms.
  */
 export function checkReservedBrandName(input: string): boolean {
   if (!input) return false;
 
-  // 1. Bengali variant check (ignore spaces, zero-width chars, and common separators)
+  // 1. Bengali variant check (ignore spaces, zero-width chars, separators, and Bengali/Latin digits)
   const strippedRaw = input.replace(SEPARATOR_REGEX, '');
-  if (RESERVED_BENGALI_VARIANTS.some((term) => strippedRaw.includes(term))) {
+  const strippedRawNoDigits = strippedRaw.replace(/[0-9০-৯]/g, '');
+  if (
+    RESERVED_BENGALI_VARIANTS.some(
+      (term) => strippedRaw.includes(term) || strippedRawNoDigits.includes(term)
+    )
+  ) {
     return true;
   }
 
-  // 2. English normalization: lowercase + lookalike mapping + strip separators
-  const mapped = mapLookalikes(input);
-  const collapsed = mapped.replace(SEPARATOR_REGEX, '');
-  if (RESERVED_ENGLISH_VARIANTS.some((term) => collapsed.includes(term))) {
+  // 2. English normalization: lookalike mapping (1->i and 1->l) + strip separators + letters-only check
+  const mappedI = mapLookalikes(input, 'i');
+  const mappedL = mapLookalikes(input, 'l');
+  const collapsedI = mappedI.replace(SEPARATOR_REGEX, '');
+  const collapsedL = mappedL.replace(SEPARATOR_REGEX, '');
+  const lettersOnly = input.toLowerCase().replace(/[^a-z]/g, '');
+
+  if (
+    RESERVED_ENGLISH_VARIANTS.some(
+      (term) =>
+        collapsedI.includes(term) ||
+        collapsedL.includes(term) ||
+        lettersOnly.includes(term)
+    )
+  ) {
     return true;
   }
 
-  // 3. Simple typo check: 5–7 char token starting with 'nov' or 'nob' within edit distance 1 of 'novexa'
-  const tokens = mapped.split(SEPARATOR_REGEX).filter(Boolean);
+  // 3. Simple typo check: close typos of 'novexa' or 'abulhasan'
+  const tokens = mappedI.split(SEPARATOR_REGEX).filter(Boolean);
   for (const token of tokens) {
     if (
       token.length >= 5 &&
@@ -653,6 +763,14 @@ export function checkReservedBrandName(input: string): boolean {
     ) {
       return true;
     }
+  }
+  if (
+    lettersOnly.length >= 8 &&
+    lettersOnly.length <= 10 &&
+    (lettersOnly.startsWith('abul') || lettersOnly.startsWith('abu')) &&
+    editDistance(lettersOnly, 'abulhasan') <= 1
+  ) {
+    return true;
   }
 
   return false;

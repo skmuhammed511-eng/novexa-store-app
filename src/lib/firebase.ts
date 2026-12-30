@@ -1,6 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore } from 'firebase/firestore';
 
 export const firebaseConfig = {
   projectId: 'gen-lang-client-0097568086',
@@ -16,8 +16,22 @@ export const FIRESTORE_DB_ID = 'ai-studio-ed9509f0-8187-497d-a75d-b079766e29c9';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
+function createFirestoreInstance() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+      },
+      FIRESTORE_DB_ID
+    );
+  } catch {
+    return getFirestore(app, FIRESTORE_DB_ID);
+  }
+}
+
 // Named Firestore database specified for Novexa Store
-export const db = getFirestore(app, FIRESTORE_DB_ID);
+export const db = createFirestoreInstance();
 
 // Real Firebase Auth instance (used for Owner Studio password authentication)
 export const auth = getAuth(app);

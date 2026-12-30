@@ -69,7 +69,7 @@ async function confirmSameOriginReachable(timeoutMs = 10000): Promise<boolean> {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`/manifest.json?t=${Date.now()}`, {
+    const res = await fetch(`/?t=${Date.now()}`, {
       method: 'HEAD',
       cache: 'no-store',
       signal: controller.signal,

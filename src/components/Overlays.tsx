@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -351,12 +351,18 @@ export function SupportModal({
   activeAccount,
   onSubmitTicket,
   tickets,
+  prefill,
 }: {
   open: boolean;
   onClose: () => void;
   activeAccount: NovexaAccount | null;
   onSubmitTicket: (input: Omit<SupportTicket, 'id' | 'status' | 'createdAt'>) => Promise<void>;
   tickets: SupportTicket[];
+  prefill?: {
+    category?: SupportTicket['category'];
+    subject?: string;
+    message?: string;
+  } | null;
 }) {
   const [category, setCategory] = useState<SupportTicket['category']>('Feedback');
   const [subject, setSubject] = useState('');
@@ -364,6 +370,21 @@ export function SupportModal({
   const [email, setEmail] = useState(activeAccount?.email || '');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setSent(false);
+    setEmail(activeAccount?.email || '');
+    if (prefill) {
+      if (prefill.category) setCategory(prefill.category);
+      if (prefill.subject !== undefined) setSubject(prefill.subject);
+      if (prefill.message !== undefined) setMessage(prefill.message);
+    } else {
+      setCategory('Feedback');
+      setSubject('');
+      setMessage('');
+    }
+  }, [open, prefill, activeAccount?.email]);
 
   if (!open) return null;
 

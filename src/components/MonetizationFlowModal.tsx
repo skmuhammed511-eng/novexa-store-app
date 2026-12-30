@@ -9,7 +9,13 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { areAllGuidelinesViolated, Channel, GUIDELINE_LABELS } from '../types/store';
+import {
+  areAllGuidelinesViolated,
+  Channel,
+  getEffectiveChannelAgeViolation,
+  getEffectiveGuidelineState,
+  GUIDELINE_LABELS,
+} from '../types/store';
 import { MonetizedBadge } from './BadgeSvg';
 import { ConfettiBurst } from './ConfettiBurst';
 
@@ -95,8 +101,9 @@ export function MonetizationFlowModal({
   if (!open) return null;
 
   const canContinueStep1 = secondsLeft === 0 || scrolledToBottom;
-  const fiveViolated = !isCompanyDtc && areAllGuidelinesViolated(channel.guidelines);
-  const canJoinPartner = allCriteriaMet && !fiveViolated;
+  const sixViolated = !isCompanyDtc && areAllGuidelinesViolated(channel.guidelines, channel);
+  const underageBlocked = !isCompanyDtc && getEffectiveChannelAgeViolation(channel);
+  const canJoinPartner = allCriteriaMet && !sixViolated && !underageBlocked;
 
   const handleStep1Scroll = () => {
     const el = scrollContainerRef.current;
@@ -110,9 +117,11 @@ export function MonetizationFlowModal({
     setErrorMsg('');
     if (!canJoinPartner) {
       setErrorMsg(
-        fiveViolated
+        sixViolated
           ? 'Monetization is blocked because all 6 Community Guidelines are violated.'
-          : 'Complete all eligibility requirements before joining.'
+          : underageBlocked
+            ? 'Monetization is blocked: Minimum Age Requirement (15+) is not met.'
+            : 'Complete all eligibility requirements before joining.'
       );
       return;
     }
@@ -323,7 +332,7 @@ export function MonetizationFlowModal({
                     6 Community Guidelines
                   </p>
                   {GUIDELINE_LABELS.map((item) => {
-                    const violated = !isCompanyDtc && (channel.guidelines[item.key] || 'none') !== 'none';
+                    const violated = !isCompanyDtc && getEffectiveGuidelineState(channel, item.key) !== 'none';
                     return (
                       <div
                         key={item.key}

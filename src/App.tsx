@@ -152,6 +152,11 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [supportPrefill, setSupportPrefill] = useState<{
+    category?: SupportTicket['category'];
+    subject?: string;
+    message?: string;
+  } | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [playingApp, setPlayingApp] = useState<StoreApp | null>(null);
   const [reportingApp, setReportingApp] = useState<StoreApp | null>(null);
@@ -628,6 +633,13 @@ export default function App() {
   };
 
   const handleToggleSupport = async (channel: Channel) => {
+    if (
+      (userChannel && userChannel.id === channel.id) ||
+      (currentUserId && channel.ownerUserId === currentUserId)
+    ) {
+      showToast('You cannot support your own channel.');
+      return;
+    }
     if (!activeAccount) {
       setAuthOpen(true);
       showToast('Please sign in to support this channel.');
@@ -642,6 +654,13 @@ export default function App() {
   };
 
   const handleToggleJoin = async (channel: Channel) => {
+    if (
+      (userChannel && userChannel.id === channel.id) ||
+      (currentUserId && channel.ownerUserId === currentUserId)
+    ) {
+      showToast('You cannot join your own channel.');
+      return;
+    }
     if (!activeAccount) {
       setAuthOpen(true);
       showToast('Please sign in to join this channel.');
@@ -689,9 +708,10 @@ export default function App() {
     options?: { initialStatus?: 'pending' | 'approved' }
   ) => {
     const targetChannel = channels.find((c) => c.id === input.channelId);
+    const isOfficialChannel = Boolean(ownerUnlocked || targetChannel?.isOfficial);
     const effectiveOptions = targetChannel?.isOfficial
-      ? { initialStatus: 'approved' as const }
-      : options;
+      ? { initialStatus: 'approved' as const, isOfficialChannel }
+      : { ...options, isOfficialChannel };
     await novexStoreService.submitApp(input, effectiveOptions);
   };
 
@@ -707,11 +727,17 @@ export default function App() {
     }
   ) => {
     try {
-      await novexStoreService.updateAppDetails(appId, patch);
+      const targetApp = apps.find((a) => a.id === appId);
+      const targetChannel = targetApp
+        ? channels.find((c) => c.id === targetApp.channelId)
+        : undefined;
+      const isOfficialChannel = Boolean(ownerUnlocked || targetChannel?.isOfficial);
+      await novexStoreService.updateAppDetails(appId, patch, { isOfficialChannel });
       showToast('App updated!');
-    } catch {
-      showToast('Could not update app.');
-      throw new Error('Update app failed');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update app.';
+      showToast(msg);
+      throw new Error(msg);
     }
   };
 
@@ -751,7 +777,9 @@ export default function App() {
       country?: string;
       birthday?: string;
       birthdayUpdatedAt?: string;
-      ageVerificationStatus?: 'none' | 'selfie-checked';
+      dobSetAt?: string;
+      dobEditCount?: number;
+      dobLocked?: boolean;
       guidelines?: Channel['guidelines'];
     }
   ) => {
@@ -777,8 +805,16 @@ export default function App() {
   };
 
   const handleResetMonetizationTest = async (channelId: string) => {
+    const target = channels.find((c) => c.id === channelId);
+    if (!ownerUnlocked || !isOfficialCompanyDtcChannel(target)) {
+      showToast('Monetized channels cannot be self-demonetized.');
+      return;
+    }
     try {
       await novexStoreService.resetChannelMonetizationTest(channelId);
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(`novexa_monetize_to_earning_seen_${channelId}`);
+      }
       showToast('Monetization reset to unmonetized for testing.');
     } catch {
       showToast('Could not reset monetization.');
@@ -1233,7 +1269,7 @@ export default function App() {
                   trustSub = 'Flagged';
                   trustTone = 'text-rose-600';
                   trustWarn = true;
-                } else if (gVals.includes('warning') || !areAllGuidelinesClean(ch.guidelines)) {
+                } else if (gVals.includes('warning') || !areAllGuidelinesClean(ch.guidelines, ch)) {
                   trustLabel = 'Review';
                   trustSub = 'Warning';
                   trustTone = 'text-amber-600';
@@ -1543,12 +1579,25 @@ export default function App() {
             onOpenLccPopup={openLccPopup}
             onPublishApp={handlePublishApp}
             onUpdateApp={handleUpdateAppDetails}
+            onDeleteApp={handleDeleteApp}
             onTogglePublicCounts={handleTogglePublicCounts}
             onUpdateChannelLogo={handleUpdateChannelLogo}
             onUpdateChannelDetails={handleUpdateChannelDetails}
             onActivatePartner={handleActivatePartner}
-            onResetMonetizationTest={handleResetMonetizationTest}
+            onResetMonetizationTest={
+              ownerUnlocked && isOfficialCompanyDtcChannel(activeStudioChannel)
+                ? handleResetMonetizationTest
+                : undefined
+            }
             onSubmitAppeal={handleSubmitAppeal}
+            onRequestAgeCorrection={(currentDob) => {
+              setSupportPrefill({
+                category: 'Account',
+                subject: 'Age Correction Request',
+                message: `Age correction request — current DOB on account: ${currentDob || 'Not set'}`,
+              });
+              setSupportOpen(true);
+            }}
             onToast={showToast}
           />
         ) : screen.type === 'owner-studio' ? (
@@ -1799,7 +1848,10 @@ export default function App() {
                 onOpenAuth={() => setAuthOpen(true)}
                 onSignOut={handleSignOut}
                 onUpdateAvatar={handleUpdateAvatar}
-                onOpenSupport={() => setSupportOpen(true)}
+                onOpenSupport={() => {
+                  setSupportPrefill(null);
+                  setSupportOpen(true);
+                }}
                 onAutoPlay={handleAutoPlay}
                 onToggleSave={handleToggleSave}
                 onShare={(a) => void handleShareApp(a)}
@@ -1879,7 +1931,10 @@ export default function App() {
         onInstallApp={() => void handleInstallClick()}
         onCheckUpdates={() => void handleCheckUpdates()}
         onOpenInfoModal={setTrustModal}
-        onOpenSupport={() => setSupportOpen(true)}
+        onOpenSupport={() => {
+          setSupportPrefill(null);
+          setSupportOpen(true);
+        }}
         onCopyText={(txt, lbl) => void copyToClipboard(txt, lbl)}
       />
 
@@ -1935,10 +1990,14 @@ export default function App() {
       {/* Built-in In-App Support / Appeal Chat */}
       <SupportModal
         open={supportOpen}
-        onClose={() => setSupportOpen(false)}
+        onClose={() => {
+          setSupportOpen(false);
+          setSupportPrefill(null);
+        }}
         activeAccount={activeAccount}
         onSubmitTicket={handleSubmitTicket}
         tickets={tickets}
+        prefill={supportPrefill}
       />
 
       {/* Report App Modal */}

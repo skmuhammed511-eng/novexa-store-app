@@ -6,7 +6,6 @@ import {
   Award,
   BarChart3,
   Calendar,
-  Camera,
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -21,6 +20,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   Users,
   Wallet,
@@ -46,22 +46,31 @@ import {
   checkReservedBrandName,
   COUNTRY_CURRENCY_OPTIONS,
   DEFAULT_GUIDELINES,
+  getChannelBalanceINR,
+  getChannelDobLockState,
   getCurrencyForCountry,
+  getEffectiveChannelAgeViolation,
+  getEffectiveGuidelineState,
   getVisibilityLabel,
   GUIDELINE_LABELS,
-  isAgeEligible14Half,
+  isAtLeast15,
   isOfficialCompanyDtcChannel,
   NewAppInput,
   RESERVED_BRAND_ERROR,
   StoreApp,
 } from '../types/store';
+import {
+  convertFromINR,
+  formatCurrencyAmount,
+  formatINR,
+  useDailyInrRates,
+} from '../utils/currencyUtils';
 import { AppLogo } from './AppLogo';
 import {
   AppDatePickerModal,
   AppSelectModal,
   formatReadableDate,
   SelectFieldTrigger,
-  SelfieVerifyModal,
 } from './AppPickers';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
 import { StudioInitialTab } from './ChannelPage';
@@ -89,6 +98,7 @@ interface CreatorStudioProps {
       visibility?: AppVisibility;
     }
   ) => Promise<void>;
+  onDeleteApp?: (appId: string) => Promise<void>;
   isOfficialStudio?: boolean;
   isOwnerAuthenticated?: boolean;
   onTogglePublicCounts: (channelId: string, show: boolean) => Promise<void>;
@@ -102,7 +112,9 @@ interface CreatorStudioProps {
       country?: string;
       birthday?: string;
       birthdayUpdatedAt?: string;
-      ageVerificationStatus?: 'none' | 'selfie-checked';
+      dobSetAt?: string;
+      dobEditCount?: number;
+      dobLocked?: boolean;
       guidelines?: Channel['guidelines'];
     }
   ) => Promise<void>;
@@ -111,6 +123,7 @@ interface CreatorStudioProps {
   onSubmitAppeal: (
     input: Omit<ChannelAppeal, 'id' | 'status' | 'createdAt'>
   ) => Promise<void>;
+  onRequestAgeCorrection?: (currentBirthday: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -127,6 +140,7 @@ export function CreatorStudio({
   onOpenLccPopup,
   onPublishApp,
   onUpdateApp,
+  onDeleteApp,
   isOfficialStudio = false,
   isOwnerAuthenticated = false,
   onTogglePublicCounts,
@@ -134,9 +148,11 @@ export function CreatorStudio({
   onActivatePartner,
   onResetMonetizationTest,
   onSubmitAppeal,
+  onRequestAgeCorrection,
   onToast,
 }: CreatorStudioProps) {
   const [tab, setTab] = useState<StudioTab>(initialTab);
+  const fxRatesPayload = useDailyInrRates();
 
   // Publish App / Game form state (inside Create tab)
   const [name, setName] = useState('');
@@ -146,6 +162,7 @@ export function CreatorStudio({
   const [description, setDescription] = useState('');
   const [isPaid, setIsPaid] = useState(false);
   const [visibility, setVisibility] = useState<AppVisibility>('public');
+  const [publishError, setPublishError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description, Country, Birthday)
@@ -155,8 +172,7 @@ export function CreatorStudio({
   const [editLogo, setEditLogo] = useState(channel.logoUrl);
   const [editCountry, setEditCountry] = useState(channel.country || '');
   const [editBirthday, setEditBirthday] = useState(channel.birthday || '');
-  const [pendingSelfieBirthday, setPendingSelfieBirthday] = useState(false);
-  const [selfieOpen, setSelfieOpen] = useState(false);
+  const [editDobConfirmed, setEditDobConfirmed] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -184,6 +200,10 @@ export function CreatorStudio({
   const [editAppError, setEditAppError] = useState('');
   const [savingAppEdit, setSavingAppEdit] = useState(false);
 
+  // 2-Step App Delete Confirmation Modal state (Step 1: Confirm -> Step 2: OK)
+  const [deleteFlow, setDeleteFlow] = useState<{ app: StoreApp; step: 1 | 2 } | null>(null);
+  const [deletingApp, setDeletingApp] = useState(false);
+
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | BadgeStageNumber>('all');
 
   // Appeal chat form state (shown when auto-suspended)
@@ -202,9 +222,49 @@ export function CreatorStudio({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resettingTest, setResettingTest] = useState(false);
 
+  // Automatic Monetize -> Earning Entry Celebration Popup & Bottom-Tab Swap
+  const [showMonetizedCelebrate, setShowMonetizedCelebrate] = useState(false);
+  const [monetizeAnimPhase, setMonetizeAnimPhase] = useState<'idle' | 'intro' | 'swapped'>(() => {
+    if (!channel.monetized) return 'idle';
+    if (
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(`novexa_monetize_to_earning_seen_${channel.id}`) === '1'
+    ) {
+      return 'swapped';
+    }
+    return 'intro';
+  });
+
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    const seenKey = `novexa_monetize_to_earning_seen_${channel.id}`;
+    if (!channel.monetized) {
+      setShowMonetizedCelebrate(false);
+      setMonetizeAnimPhase('idle');
+      return;
+    }
+    const alreadySeen =
+      typeof window !== 'undefined' && window.localStorage.getItem(seenKey) === '1';
+    if (alreadySeen) {
+      setMonetizeAnimPhase('swapped');
+      setShowMonetizedCelebrate(false);
+      return;
+    }
+    setMonetizeAnimPhase('intro');
+    setShowMonetizedCelebrate(true);
+    const swapTimer = window.setTimeout(() => {
+      setMonetizeAnimPhase('swapped');
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(seenKey, '1');
+      }
+    }, 1250);
+    return () => window.clearTimeout(swapTimer);
+  }, [channel.id, channel.monetized]);
+
+  const dobLockState = getChannelDobLockState(channel, isOwnerAuthenticated);
 
   const openEditChannel = () => {
     setEditName(channel.name);
@@ -212,7 +272,7 @@ export function CreatorStudio({
     setEditLogo(channel.logoUrl);
     setEditCountry(channel.country || (isOfficialCompanyDtcChannel(channel) ? 'India' : ''));
     setEditBirthday(channel.birthday || '');
-    setPendingSelfieBirthday(false);
+    setEditDobConfirmed(false);
     setEditError('');
     setEditOpen(true);
   };
@@ -220,39 +280,6 @@ export function CreatorStudio({
   const exemptBrandCheck = Boolean(
     isOwnerAuthenticated || isOfficialStudio || channel.isOfficial || isOfficialCompanyDtcChannel(channel)
   );
-
-  const commitChannelSave = async (verifiedBySelfie = false) => {
-    setSavingEdit(true);
-    try {
-      const birthdayChanged = Boolean(editBirthday && editBirthday !== (channel.birthday || ''));
-      const nextGuidelines = birthdayChanged
-        ? {
-            ...DEFAULT_GUIDELINES,
-            ...channel.guidelines,
-            ageEligibility: isAgeEligible14Half(editBirthday) ? ('none' as const) : ('flag' as const),
-          }
-        : undefined;
-
-      await onUpdateChannelDetails(channel.id, {
-        name: editName.trim(),
-        description: editDesc.trim(),
-        logoUrl: editLogo.trim(),
-        ...(editCountry.trim() ? { country: editCountry.trim() } : {}),
-        ...(birthdayChanged
-          ? {
-              birthday: editBirthday,
-              birthdayUpdatedAt: new Date().toISOString(),
-              ageVerificationStatus: verifiedBySelfie ? 'selfie-checked' : channel.ageVerificationStatus || 'none',
-              guidelines: nextGuidelines,
-            }
-          : {}),
-      });
-      setPendingSelfieBirthday(false);
-      setEditOpen(false);
-    } finally {
-      setSavingEdit(false);
-    }
-  };
 
   const handleSaveEditChannel = async (e: FormEvent) => {
     e.preventDefault();
@@ -266,12 +293,57 @@ export function CreatorStudio({
       return;
     }
     const birthdayChanged = Boolean(editBirthday && editBirthday !== (channel.birthday || ''));
-    // Changing an existing birthday triggers our zero-server-cost on-device selfie check
-    if (birthdayChanged && !pendingSelfieBirthday && !isOfficialCompanyDtcChannel(channel)) {
-      setSelfieOpen(true);
-      return;
+    if (birthdayChanged) {
+      if (!dobLockState.canEdit) {
+        setEditError('Date of birth is locked to prevent misuse.');
+        return;
+      }
+      if (!isOwnerAuthenticated && !isOfficialCompanyDtcChannel(channel) && !isAtLeast15(editBirthday)) {
+        setEditError('Creator must be at least 15 years old.');
+        return;
+      }
+      if (!isOwnerAuthenticated && !editDobConfirmed) {
+        setEditError('Please confirm the date of birth declaration before saving.');
+        return;
+      }
     }
-    await commitChannelSave(pendingSelfieBirthday);
+
+    setSavingEdit(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const hadExistingDob = Boolean(channel.birthday);
+      const nextGuidelines = birthdayChanged
+        ? {
+            ...DEFAULT_GUIDELINES,
+            ...channel.guidelines,
+            ageEligibility: isAtLeast15(editBirthday) ? ('none' as const) : ('flag' as const),
+          }
+        : undefined;
+
+      await onUpdateChannelDetails(channel.id, {
+        name: editName.trim(),
+        description: editDesc.trim(),
+        logoUrl: editLogo.trim(),
+        ...(editCountry.trim() ? { country: editCountry.trim() } : {}),
+        ...(birthdayChanged
+          ? {
+              birthday: editBirthday,
+              birthdayUpdatedAt: nowIso,
+              dobSetAt: channel.dobSetAt || (hadExistingDob ? channel.birthdayUpdatedAt || channel.joinDate : nowIso),
+              dobEditCount: isOwnerAuthenticated
+                ? channel.dobEditCount ?? 0
+                : hadExistingDob
+                  ? (channel.dobEditCount ?? 0) + 1
+                  : 0,
+              dobLocked: isOwnerAuthenticated ? Boolean(channel.dobLocked) : hadExistingDob,
+              guidelines: nextGuidelines,
+            }
+          : {}),
+      });
+      setEditOpen(false);
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const channelApps = useMemo(
@@ -303,8 +375,9 @@ export function CreatorStudio({
 
   const highestBadge = getHighestBadge(channel.supporters);
   const isCompanyDtc = isOfficialCompanyDtcChannel(channel);
-  const allGuidelinesClean = isCompanyDtc ? true : areAllGuidelinesClean(channel.guidelines);
-  const allGuidelinesViolated = isCompanyDtc ? false : areAllGuidelinesViolated(channel.guidelines);
+  const allGuidelinesClean = isCompanyDtc ? true : areAllGuidelinesClean(channel.guidelines, channel);
+  const allGuidelinesViolated = isCompanyDtc ? false : areAllGuidelinesViolated(channel.guidelines, channel);
+  const underageHardBlocked = isCompanyDtc ? false : getEffectiveChannelAgeViolation(channel);
   // IMPORTANT: Reflect persisted monetization state directly — never silently auto-demonetize
   const isMonetized = Boolean(channel.monetized);
   const joinersCount = Array.isArray(channel.joiners)
@@ -314,18 +387,28 @@ export function CreatorStudio({
       : 0;
   const activeViolationsCount = isCompanyDtc
     ? 0
-    : GUIDELINE_LABELS.filter((item) => (channel.guidelines[item.key] || 'none') !== 'none').length;
+    : GUIDELINE_LABELS.filter((item) => getEffectiveGuidelineState(channel, item.key) !== 'none').length;
   const earningsCurrency = getCurrencyForCountry(channel.country, isCompanyDtc);
-  const estimatedEarnings = Number(channel.estimatedEarnings || 0);
+  const balanceINR = getChannelBalanceINR(channel);
+  const { amount: convertedDisplayAmount } = convertFromINR(
+    balanceINR,
+    earningsCurrency.code,
+    fxRatesPayload.rates
+  );
 
-  // Exact 3 Progress Criteria + 5 Guidelines (fulfilled cleanly for official company DTC channel)
+  // Exact 3 Progress Criteria + 6 Guidelines (fulfilled cleanly for official company DTC channel)
   const critSupporters = isCompanyDtc ? true : channel.supporters >= 300;
   const critAutoPlays = isCompanyDtc
     ? true
     : uniqueAutoPlays >= 1000 || totalAutoPlays >= 3000;
   const critUsageTime = isCompanyDtc ? true : totalUsageMinutes >= 1200;
   const allCriteriaMet =
-    critSupporters && critAutoPlays && critUsageTime && allGuidelinesClean && !allGuidelinesViolated;
+    critSupporters &&
+    critAutoPlays &&
+    critUsageTime &&
+    allGuidelinesClean &&
+    !allGuidelinesViolated &&
+    !underageHardBlocked;
 
   const openEditApp = (app: StoreApp) => {
     setEditingApp(app);
@@ -353,6 +436,10 @@ export function CreatorStudio({
       setEditAppError('App name is required.');
       return;
     }
+    if (!exemptBrandCheck && checkReservedBrandName(editAppName)) {
+      setEditAppError(RESERVED_BRAND_ERROR);
+      return;
+    }
     if (editAppDesc.trim().length < 10) {
       setEditAppError('Description must be at least 10 characters.');
       return;
@@ -368,8 +455,10 @@ export function CreatorStudio({
         visibility: editAppVisibility,
       });
       setEditingApp(null);
-    } catch {
-      setEditAppError('Could not save app changes. Please try again.');
+    } catch (err) {
+      setEditAppError(
+        err instanceof Error ? err.message : 'Could not save app changes. Please try again.'
+      );
     } finally {
       setSavingAppEdit(false);
     }
@@ -391,6 +480,12 @@ export function CreatorStudio({
 
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
+    setPublishError('');
+    if (!exemptBrandCheck && checkReservedBrandName(name)) {
+      setPublishError(RESERVED_BRAND_ERROR);
+      onToast(RESERVED_BRAND_ERROR);
+      return;
+    }
     const norm = normalizeExternalUrl(url);
     if (
       !name.trim() ||
@@ -398,7 +493,9 @@ export function CreatorStudio({
       !isSafeHttpUrl(norm) ||
       description.trim().length < 10
     ) {
-      onToast('Provide App Name, a valid https:// website URL, and a short description.');
+      const msg = 'Provide App Name, a valid https:// website URL, and a short description.';
+      setPublishError(msg);
+      onToast(msg);
       return;
     }
     setSubmitting(true);
@@ -425,14 +522,17 @@ export function CreatorStudio({
       setDescription('');
       setIsPaid(false);
       setVisibility('public');
+      setPublishError('');
       onToast(
         status === 'approved'
           ? 'Published live on Novexa Store!'
           : 'Submitted! Pending Owner approval.'
       );
       setTab('dashboard');
-    } catch {
-      onToast('Could not submit app to Firestore.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not submit app to Firestore.';
+      setPublishError(msg);
+      onToast(msg);
     } finally {
       setSubmitting(false);
     }
@@ -567,22 +667,15 @@ export function CreatorStudio({
       />
       <AppDatePickerModal
         open={pickerOpen === 'edit-birthday'}
-        title="Update Date of Birth"
-        subtitle="A free on-device selfie check is required when saving a new birth date"
+        title="Update Date of Birth (15+)"
+        subtitle="Minimum age 15+ required. You have 1 correction within 24 hours of creation."
         value={editBirthday}
         onConfirm={(iso) => {
           setEditBirthday(iso);
-          setPendingSelfieBirthday(false);
+          setEditDobConfirmed(false);
+          if (editError) setEditError('');
         }}
         onClose={() => setPickerOpen(null)}
-      />
-      <SelfieVerifyModal
-        open={selfieOpen}
-        onVerified={() => {
-          setPendingSelfieBirthday(true);
-          void commitChannelSave(true);
-        }}
-        onClose={() => setSelfieOpen(false)}
       />
 
       {/* Dedicated Edit Published App Modal (Logo, Name, Description, Pricing — URL LOCKED) */}
@@ -833,19 +926,56 @@ export function CreatorStudio({
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <Calendar className="h-3.5 w-3.5 text-[#0266b8]" />
-                  Date of Birth
+                  Date of Birth (15+ required)
                 </label>
                 <SelectFieldTrigger
                   valueLabel={formatReadableDate(editBirthday)}
                   placeholder="Select date of birth"
                   icon={<Calendar className="h-4.5 w-4.5" />}
-                  onClick={() => setPickerOpen('edit-birthday')}
+                  disabled={!dobLockState.canEdit}
+                  onClick={() => {
+                    if (dobLockState.canEdit) setPickerOpen('edit-birthday');
+                  }}
                 />
-                {editBirthday && editBirthday !== (channel.birthday || '') && !isOfficialCompanyDtcChannel(channel) && (
-                  <p className="text-[11px] text-[#0266b8] font-medium flex items-center gap-1.5 pt-0.5">
-                    <Camera className="h-3.5 w-3.5 shrink-0" />
-                    Saving a new birth date opens a free on-device live selfie check (nothing uploaded).
-                  </p>
+                {!dobLockState.canEdit ? (
+                  <div className="space-y-2 pt-0.5">
+                    <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      Date of birth is locked to prevent misuse.
+                    </p>
+                    {onRequestAgeCorrection && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditOpen(false);
+                          onRequestAgeCorrection(channel.birthday || '');
+                        }}
+                        className="secondary-btn h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        Request Age Correction
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  editBirthday &&
+                  editBirthday !== (channel.birthday || '') &&
+                  !isOwnerAuthenticated && (
+                    <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={editDobConfirmed}
+                        onChange={(e) => {
+                          setEditDobConfirmed(e.target.checked);
+                          if (editError) setEditError('');
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0266b8] focus:ring-[#0266b8] shrink-0"
+                      />
+                      <span className="text-[11px] text-slate-700 leading-snug">
+                        I confirm my date of birth is accurate. False age information may lead to
+                        loss of monetization or channel removal.
+                      </span>
+                    </label>
+                  )
                 )}
               </div>
 
@@ -976,7 +1106,7 @@ export function CreatorStudio({
         </section>
       )}
 
-      {/* 1. STUDIO DASHBOARD (Clean Overview + Edit Channel Button) */}
+      {/* 1. STUDIO CONTENT HOME (Strictly Channel Header + Content List — NO aggregate analytics here!) */}
       {tab === 'dashboard' && (
         <div className="space-y-4">
           <div className="surface-card rounded-2xl p-5 flex items-center justify-between gap-3">
@@ -1003,29 +1133,6 @@ export function CreatorStudio({
             </button>
           </div>
 
-          <div className={`grid gap-2.5 ${channel.isOfficial ? 'grid-cols-2' : 'grid-cols-3'}`}>
-            {!channel.isOfficial && (
-              <div className="surface-card rounded-2xl p-3.5 text-center">
-                <p className="text-[11px] font-medium text-slate-600">Supporters</p>
-                <p className="font-sans text-lg font-bold text-pink-700 tabular-nums mt-0.5">
-                  {channel.supporters.toLocaleString()}
-                </p>
-              </div>
-            )}
-            <div className="surface-card rounded-2xl p-3.5 text-center">
-              <p className="text-[11px] font-medium text-slate-600">Plays</p>
-              <p className="font-sans text-lg font-bold text-[#0266b8] tabular-nums mt-0.5">
-                {totalAutoPlays.toLocaleString()}
-              </p>
-            </div>
-            <div className="surface-card rounded-2xl p-3.5 text-center">
-              <p className="text-[11px] font-medium text-slate-600">Releases</p>
-              <p className="font-sans text-lg font-bold text-emerald-700 tabular-nums mt-0.5">
-                {channelApps.length}
-              </p>
-            </div>
-          </div>
-
           <div className="surface-card rounded-2xl p-4 flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="font-bold text-sm text-[#0f172a]">Show Public Play Counts</p>
@@ -1047,11 +1154,18 @@ export function CreatorStudio({
 
           <section className="surface-card rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-base text-[#0f172a]">Your Releases</h3>
+              <div>
+                <h3 className="font-bold text-base text-[#0f172a]">
+                  Content ({channelApps.length})
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Manage your published web apps and games.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setTab('create')}
-                className="py-1.5 px-3.5 rounded-full autoplay-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="py-1.5 px-3.5 rounded-full autoplay-btn text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Publish
@@ -1066,7 +1180,7 @@ export function CreatorStudio({
               channelApps.map((app) => (
                 <div
                   key={app.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <AppLogo
@@ -1077,34 +1191,49 @@ export function CreatorStudio({
                       shape="square"
                     />
                     <div className="min-w-0">
-                      <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        {app.category} · {app.isPaid ? 'Paid' : 'Free'} · {getVisibilityLabel(app.visibility)}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">
+                          {app.name}
+                        </p>
+                        <span
+                          className={`text-[10px] font-bold capitalize px-2 py-0.5 rounded-full shrink-0 ${
+                            app.status === 'approved'
+                              ? 'bg-emerald-700 text-white'
+                              : app.status === 'rejected'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-amber-600 text-white'
+                          }`}
+                        >
+                          {app.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 tabular-nums mt-0.5">
+                        {app.category} · {app.isPaid ? 'Paid' : 'Free'} ·{' '}
+                        {getVisibilityLabel(app.visibility)}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0">
                     {onUpdateApp && (
                       <button
                         type="button"
                         onClick={() => openEditApp(app)}
-                        className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="secondary-btn h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil className="h-3.5 w-3.5" />
                         Edit
                       </button>
                     )}
-                    <span
-                      className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
-                        app.status === 'approved'
-                          ? 'bg-emerald-700 text-white'
-                          : app.status === 'rejected'
-                            ? 'bg-red-600 text-white'
-                            : 'bg-amber-600 text-white'
-                      }`}
-                    >
-                      {app.status}
-                    </span>
+                    {onDeleteApp && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteFlow({ app, step: 1 })}
+                        className="h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors active:scale-95"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -1113,7 +1242,7 @@ export function CreatorStudio({
         </div>
       )}
 
-      {/* 2. ANALYTICS — Shows Supports for ALL channels, Joiners ONLY when monetized */}
+      {/* 2. ANALYTICS — Overall Stats + Detailed Per-App Analytics Breakdown */}
       {tab === 'analytics' && (
         <div className="space-y-4">
           <div className={`grid gap-3 ${isMonetized ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
@@ -1136,70 +1265,131 @@ export function CreatorStudio({
               <p className="font-sans text-2xl font-bold text-[#0266b8] tabular-nums mt-1">
                 {totalAutoPlays.toLocaleString()}
               </p>
+              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                {uniqueAutoPlays.toLocaleString()} unique
+              </p>
             </div>
             <div className={`surface-card rounded-2xl p-4 ${isMonetized ? '' : 'col-span-2 sm:col-span-1'}`}>
-              <p className="text-xs font-medium text-slate-600">Lifetime Usage</p>
+              <p className="text-xs font-medium text-slate-600">Usage Time</p>
               <p className="font-sans text-2xl font-bold text-emerald-700 tabular-nums mt-1">
                 {(totalUsageMinutes / 60).toFixed(1)}h
+              </p>
+              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                {totalUsageMinutes.toLocaleString()} min total
               </p>
             </div>
           </div>
 
-          <section className="surface-card rounded-2xl p-5 space-y-3">
-            <h2 className="font-bold text-base text-[#0f172a]">
-              Release Performance ({channelApps.length})
-            </h2>
+          <section className="surface-card rounded-2xl p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-base text-[#0f172a]">
+                  App-by-App Analytics ({channelApps.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Individual plays, unique players, usage time, and ratings per app.
+                </p>
+              </div>
+            </div>
             {channelApps.length === 0 ? (
               <p className="text-sm text-slate-500 py-4 text-center">
                 No apps published yet. Tap the center <strong>+ Create</strong> tab to submit your
                 first web app or game.
               </p>
             ) : (
-              channelApps.map((app) => (
-                <div
-                  key={app.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <AppLogo
-                      name={app.name}
-                      logoUrl={app.logoUrl}
-                      logoGradient={app.logoGradient}
-                      size="sm"
-                      shape="square"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">{app.name}</p>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        {app.autoPlays} plays · {Math.round((app.usageSeconds || 0) / 60)}m usage
-                      </p>
+              channelApps.map((app) => {
+                const appUnique = app.uniqueAutoPlayUsers?.length || 0;
+                const appMins = Math.round((app.usageSeconds || 0) / 60);
+                const appUsageLabel =
+                  appMins >= 60 ? `${Math.floor(appMins / 60)}h ${appMins % 60}m` : `${appMins}m`;
+                const ratingsVals = Object.values(app.ratings || {}).filter(
+                  (v) => typeof v === 'number' && v >= 1 && v <= 5
+                );
+                const ratingAvg =
+                  ratingsVals.length > 0
+                    ? ratingsVals.reduce((s, v) => s + v, 0) / ratingsVals.length
+                    : 0;
+
+                return (
+                  <div
+                    key={app.id}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AppLogo
+                          name={app.name}
+                          logoUrl={app.logoUrl}
+                          logoGradient={app.logoGradient}
+                          size="sm"
+                          shape="square"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <p className="font-bold text-sm text-[#0f172a] leading-snug truncate">
+                              {app.name}
+                            </p>
+                            <span
+                              className={`text-[10px] font-bold capitalize px-2 py-0.5 rounded-full shrink-0 ${
+                                app.status === 'approved'
+                                  ? 'bg-emerald-700 text-white'
+                                  : app.status === 'rejected'
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-amber-600 text-white'
+                              }`}
+                            >
+                              {app.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {app.category} · {app.isPaid ? 'Paid' : 'Free'} ·{' '}
+                            {getVisibilityLabel(app.visibility)}
+                          </p>
+                        </div>
+                      </div>
+                      {onUpdateApp && (
+                        <button
+                          type="button"
+                          onClick={() => openEditApp(app)}
+                          className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/80">
+                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
+                        <p className="text-[10px] font-medium text-slate-500">Auto Plays</p>
+                        <p className="text-sm font-bold text-[#0266b8] tabular-nums">
+                          {app.autoPlays.toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
+                        <p className="text-[10px] font-medium text-slate-500">Unique Plays</p>
+                        <p className="text-sm font-bold text-[#0f172a] tabular-nums">
+                          {appUnique.toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
+                        <p className="text-[10px] font-medium text-slate-500">Usage Time</p>
+                        <p className="text-sm font-bold text-emerald-700 tabular-nums">
+                          {appUsageLabel}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-2">
+                        <p className="text-[10px] font-medium text-slate-500">Rating</p>
+                        <p className="text-sm font-bold text-amber-600 tabular-nums">
+                          {ratingsVals.length > 0
+                            ? `${ratingAvg.toFixed(1)} ★ (${ratingsVals.length})`
+                            : '—'}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {onUpdateApp && (
-                      <button
-                        type="button"
-                        onClick={() => openEditApp(app)}
-                        className="secondary-btn h-[32px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        Edit
-                      </button>
-                    )}
-                    <span
-                      className={`text-xs font-bold capitalize px-3 py-1 rounded-full shrink-0 ${
-                        app.status === 'approved'
-                          ? 'bg-emerald-700 text-white'
-                          : app.status === 'rejected'
-                            ? 'bg-red-600 text-white'
-                            : 'bg-amber-600 text-white'
-                      }`}
-                    >
-                      {app.status}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </section>
         </div>
@@ -1246,7 +1436,10 @@ export function CreatorStudio({
             type="text"
             required
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (publishError) setPublishError('');
+            }}
             placeholder="App or Game Name *"
             className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
           />
@@ -1255,7 +1448,10 @@ export function CreatorStudio({
             type="url"
             required
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              if (publishError) setPublishError('');
+            }}
             placeholder="https://your-web-app.com *"
             className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
           />
@@ -1301,10 +1497,17 @@ export function CreatorStudio({
             required
             rows={3}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (publishError) setPublishError('');
+            }}
             placeholder="Short description (min 10 chars) *"
             className="w-full p-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
           />
+
+          {publishError && (
+            <p className="text-xs font-semibold text-rose-600">{publishError}</p>
+          )}
 
           {(isOfficialStudio || channel.isOfficial) && (
             <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
@@ -1380,7 +1583,7 @@ export function CreatorStudio({
             </div>
             <div className="space-y-2">
               {GUIDELINE_LABELS.map((item) => {
-                const status = channel.guidelines[item.key] || 'none';
+                const status = getEffectiveGuidelineState(channel, item.key);
                 return (
                   <div
                     key={item.key}
@@ -1577,21 +1780,37 @@ export function CreatorStudio({
                 </div>
               </section>
 
-              {/* YouTube Studio–Style Estimated Earnings & Performance Overview */}
+              {/* YouTube Studio–Style Estimated Earnings & Performance Overview (INR Single Base Currency) */}
               <section className="surface-card rounded-2xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
                       <Wallet className="h-3.5 w-3.5 text-emerald-600" />
                       Estimated Earnings · {earningsCurrency.code}
                     </p>
                     <p className="font-sans text-3xl sm:text-4xl font-bold text-[#0f172a] tabular-nums mt-1">
-                      {earningsCurrency.symbol}
-                      {estimatedEarnings.toFixed(2)}
+                      {earningsCurrency.code === 'INR'
+                        ? formatINR(balanceINR)
+                        : `~${formatCurrencyAmount(convertedDisplayAmount, earningsCurrency.code, earningsCurrency.symbol)}`}
                     </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Revenue tracking is ready in your channel currency ({earningsCurrency.code}).
-                      Future ad, sponsor, and creator payouts will appear here automatically.
+                    {earningsCurrency.code !== 'INR' ? (
+                      <div className="space-y-1 mt-1.5">
+                        <p className="text-xs font-semibold text-slate-600 tabular-nums">
+                          Base balance: {formatINR(balanceINR)} INR
+                        </p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Conversions reflect daily reference rates; final payout uses the exact INR
+                          equivalent at settlement.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 mt-1">
+                        Revenue tracking uses INR (₹) as the single base currency. Future ad,
+                        sponsor, and creator payouts will appear here automatically.
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-400 mt-1.5">
+                      Exchange rates by ExchangeRate-API
                     </p>
                   </div>
                   <div className="h-10 w-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
@@ -1753,7 +1972,7 @@ export function CreatorStudio({
               <section className="surface-card rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                   <h3 className="font-bold text-sm sm:text-base text-[#0f172a]">
-                    {t.guidelinesTitle5}
+                    {t.guidelinesTitle6}
                   </h3>
                   <span
                     className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 whitespace-nowrap ${
@@ -1773,7 +1992,7 @@ export function CreatorStudio({
                 </div>
                 <div className="space-y-2">
                   {GUIDELINE_LABELS.map((item) => {
-                    const status = isCompanyDtc ? 'none' : channel.guidelines[item.key] || 'none';
+                    const status = isCompanyDtc ? 'none' : getEffectiveGuidelineState(channel, item.key);
                     return (
                       <div
                         key={item.key}
@@ -1823,6 +2042,218 @@ export function CreatorStudio({
         </div>
       )}
 
+      {/* 2-Step App Delete Confirmation Modal (Step 1: Confirm -> Step 2: OK) */}
+      {deleteFlow && onDeleteApp && (
+        <div
+          className="fixed inset-0 z-[82] bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete App Confirmation"
+          onClick={() => !deletingApp && setDeleteFlow(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {deleteFlow.step === 1 ? (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="h-10 w-10 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                    <Trash2 className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="font-bold text-base text-[#0f172a]">Delete App?</h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      Do you want to delete <strong>{deleteFlow.app.name}</strong> from your channel?
+                      Tap <strong>Confirm</strong> to proceed to final confirmation.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteFlow(null)}
+                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteFlow({ app: deleteFlow.app, step: 2 })}
+                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="h-10 w-10 rounded-full bg-red-600 text-white flex items-center justify-center shrink-0">
+                    <AlertOctagon className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="font-bold text-base text-[#0f172a]">Final Confirmation</h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      <strong>{deleteFlow.app.name}</strong> will be permanently deleted from Novexa
+                      Store. Tap <strong>OK</strong> to delete permanently.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={deletingApp}
+                    onClick={() => setDeleteFlow(null)}
+                    className="secondary-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingApp}
+                    onClick={async () => {
+                      setDeletingApp(true);
+                      try {
+                        await onDeleteApp(deleteFlow.app.id);
+                        setDeleteFlow(null);
+                      } finally {
+                        setDeletingApp(false);
+                      }
+                    }}
+                    className="danger-btn h-[44px] rounded-full text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {deletingApp ? 'Deleting...' : 'OK'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Centered Monetization Celebration & Automatic Monetize -> Earning Transition Popup */}
+      {showMonetizedCelebrate && isMonetized && (
+        <div
+          className="fixed inset-0 z-[84] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Channel Monetized Celebration"
+          onClick={() => {
+            if (monetizeAnimPhase === 'swapped') setShowMonetizedCelebrate(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white border border-emerald-200 shadow-2xl overflow-hidden animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-br from-emerald-600 via-teal-600 to-indigo-700 p-5 text-white text-center space-y-2.5 relative">
+              <button
+                type="button"
+                onClick={() => setShowMonetizedCelebrate(false)}
+                aria-label="Close celebration popup"
+                className="absolute top-3 right-3 h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="mx-auto h-16 w-16 rounded-full bg-white/15 ring-4 ring-amber-300/75 flex items-center justify-center shadow-lg">
+                <MonetizedBadge size={48} />
+              </div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+                Novexa Partner Program
+              </p>
+              <h3 className="text-xl font-bold text-white leading-snug">
+                Your Channel Is Monetized!
+              </h3>
+              <p className="text-xs text-emerald-50/95 leading-relaxed">
+                Congratulations! Monetization is now active for <strong>{channel.name}</strong>. Your{' '}
+                <strong>Monetize</strong> tab is upgrading into your live{' '}
+                <strong>Earning</strong> hub.
+              </p>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Visual Auto-Transition Stage (No click needed: Monetize moves to retired slot, Earning snaps into active slot) */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 text-center">
+                  {monetizeAnimPhase === 'swapped'
+                    ? 'Earning Tab Now Active'
+                    : 'Activating Earning Tab...'}
+                </p>
+
+                <div className="grid grid-cols-2 gap-3 items-center">
+                  {/* Left: Empty Slot that receives retired Monetize pill */}
+                  <div className="h-14 rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center px-2">
+                    {monetizeAnimPhase === 'swapped' ? (
+                      <div className="inline-flex items-center gap-1.5 text-slate-400 animate-slide-up">
+                        <Wallet className="h-3.5 w-3.5 shrink-0" />
+                        <span className="text-[11px] font-semibold line-through">Monetize</span>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] font-medium text-slate-400">
+                        Previous Slot
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Right: Live Bottom-Bar Slot where Monetize transitions out and Earning settles in */}
+                  <div className="h-14 rounded-xl border border-emerald-300 bg-emerald-50/80 flex items-center justify-center px-2 relative overflow-hidden">
+                    {monetizeAnimPhase !== 'swapped' ? (
+                      <div className="inline-flex items-center gap-1.5 text-[#0266b8] font-bold text-xs">
+                        <Wallet className="h-4 w-4 shrink-0" />
+                        <span>Monetize</span>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 text-emerald-700 font-bold text-xs animate-earning-in">
+                        <TrendingUp className="h-4 w-4 shrink-0" />
+                        <span>Earning</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonetizeAnimPhase('swapped');
+                    if (typeof window !== 'undefined') {
+                      window.localStorage.setItem(
+                        `novexa_monetize_to_earning_seen_${channel.id}`,
+                        '1'
+                      );
+                    }
+                    setShowMonetizedCelebrate(false);
+                    setTab('monetization');
+                  }}
+                  className="emerald-btn w-full h-[46px] px-5 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <TrendingUp className="h-4 w-4 shrink-0" />
+                  Open Earning
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonetizeAnimPhase('swapped');
+                    if (typeof window !== 'undefined') {
+                      window.localStorage.setItem(
+                        `novexa_monetize_to_earning_seen_${channel.id}`,
+                        '1'
+                      );
+                    }
+                    setShowMonetizedCelebrate(false);
+                  }}
+                  className="secondary-btn w-full h-[40px] px-4 rounded-full text-xs font-semibold cursor-pointer"
+                >
+                  Continue to Studio
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Interactive 2-Step Monetization Flow + Celebration Screen */}
       <MonetizationFlowModal
         open={monetizeFlowOpen}
@@ -1838,7 +2269,7 @@ export function CreatorStudio({
       />
 
       {/* Owner-Only Reset Monetization Confirmation Modal */}
-      {confirmResetOpen && onResetMonetizationTest && (
+      {confirmResetOpen && isOwnerAuthenticated && isCompanyDtc && onResetMonetizationTest && (
         <div
           className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
           role="dialog"
@@ -1949,8 +2380,10 @@ export function CreatorStudio({
           />
           <StudioNavButton
             active={tab === 'monetization'}
-            label={t.monetizeLabel}
-            Icon={Wallet}
+            label={isMonetized && monetizeAnimPhase === 'swapped' ? 'Earning' : t.monetizeLabel}
+            Icon={isMonetized && monetizeAnimPhase === 'swapped' ? TrendingUp : Wallet}
+            isEarningHighlight={isMonetized && monetizeAnimPhase === 'swapped'}
+            animateSwapIn={isMonetized && showMonetizedCelebrate && monetizeAnimPhase === 'swapped'}
             onClick={() => {
               setTab('monetization');
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1966,25 +2399,39 @@ function StudioNavButton({
   active,
   label,
   Icon,
+  isEarningHighlight = false,
+  animateSwapIn = false,
   onClick,
 }: {
   active: boolean;
   label: string;
   Icon: typeof LayoutDashboard;
+  isEarningHighlight?: boolean;
+  animateSwapIn?: boolean;
   onClick: () => void;
 }) {
+  const colorClass = active
+    ? isEarningHighlight
+      ? 'text-emerald-700 font-bold'
+      : 'text-[#0266b8] font-bold'
+    : isEarningHighlight
+      ? 'text-emerald-700 font-semibold hover:text-emerald-800'
+      : 'text-slate-600 font-semibold hover:text-[#0f172a]';
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`relative min-h-[62px] px-1 flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${
-        active ? 'text-[#0266b8] font-bold' : 'text-slate-600 font-semibold hover:text-[#0f172a]'
+      className={`relative min-h-[62px] px-1 flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer ${colorClass} ${
+        animateSwapIn ? 'animate-earning-in' : ''
       }`}
     >
       {active && (
         <span
           aria-hidden="true"
-          className="absolute top-0 h-[3px] w-8 rounded-b-full bg-[#0266b8]"
+          className={`absolute top-0 h-[3px] w-8 rounded-b-full ${
+            isEarningHighlight ? 'bg-emerald-600' : 'bg-[#0266b8]'
+          }`}
         />
       )}
       <Icon className="h-5 w-5 shrink-0" />

@@ -20,7 +20,7 @@ import {
   Channel,
   checkReservedBrandName,
   DEFAULT_GUIDELINES,
-  isAgeEligible14Half,
+  isAtLeast15,
   LanguageCode,
   NovexaAccount,
   RESERVED_BRAND_ERROR,
@@ -87,6 +87,7 @@ export function CreateChannelFlow({
 
   const [description, setDescription] = useState('');
   const [birthday, setBirthday] = useState(activeAccount?.birthday || '');
+  const [dobConfirmed, setDobConfirmed] = useState(false);
   const [gender, setGender] = useState(activeAccount?.gender || '');
   const [country, setCountry] = useState(activeAccount?.country || '');
 
@@ -179,6 +180,14 @@ export function CreateChannelFlow({
       setStepError('Please select your date of birth.');
       return;
     }
+    if (!isAtLeast15(birthday)) {
+      setStepError('Creator must be at least 15 years old to create a channel.');
+      return;
+    }
+    if (!dobConfirmed) {
+      setStepError('Please confirm the date of birth declaration before creating your channel.');
+      return;
+    }
     if (!gender.trim()) {
       setStepError('Please select your gender.');
       return;
@@ -196,14 +205,14 @@ export function CreateChannelFlow({
     }
 
     setCreating(true);
+    const nowIso = new Date().toISOString();
     const deviceId = novexStoreService.getOrCreateDeviceId();
     const rawHandle = handle.trim().replace(/^@/, '');
     const ownerUserId =
       activeAccount?.id || `NVX${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const ownerEmail = activeAccount?.email || `${ownerUserId}@novexa.mail`;
 
-    // 14.5-year rule: ALWAYS allow creation; if under 14.5 years, flag the 6th guideline (ageEligibility)
-    const eligibleAge = isAgeEligible14Half(birthday);
+    const eligibleAge = isAtLeast15(birthday);
 
     const newChannel: Channel = {
       id: `ch-${Date.now().toString(36)}`,
@@ -220,8 +229,10 @@ export function CreateChannelFlow({
       country: country.trim(),
       gender,
       birthday,
-      ageVerificationStatus: 'none',
-      joinDate: new Date().toISOString(),
+      dobSetAt: nowIso,
+      dobEditCount: 0,
+      dobLocked: false,
+      joinDate: nowIso,
       supporters: 0,
       supportedBy: [],
       totalViews: 0,
@@ -232,6 +243,10 @@ export function CreateChannelFlow({
         ageEligibility: eligibleAge ? 'none' : 'flag',
       },
       monetized: false,
+      balanceINR: 0,
+      pendingINR: 0,
+      lifetimeEarningsINR: 0,
+      payoutHistory: [],
       suspended: false,
       isOfficial: false,
       showPublicCounts: false,
@@ -242,6 +257,9 @@ export function CreateChannelFlow({
           ...activeAccount,
           avatarUrl: activeAccount.avatarUrl || logoUrl,
           birthday,
+          dobSetAt: activeAccount.dobSetAt || nowIso,
+          dobEditCount: activeAccount.dobEditCount ?? 0,
+          dobLocked: Boolean(activeAccount.dobLocked),
           gender,
           country: country.trim(),
         }
@@ -254,6 +272,9 @@ export function CreateChannelFlow({
           avatarUrl: logoUrl,
           avatarGradient: 'from-sky-600 to-indigo-700',
           birthday,
+          dobSetAt: nowIso,
+          dobEditCount: 0,
+          dobLocked: false,
           gender,
           country: country.trim(),
         };
@@ -501,7 +522,7 @@ export function CreateChannelFlow({
 
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-600">Date of Birth *</label>
+                <label className="text-xs font-semibold text-slate-600">Date of Birth (15+ required) *</label>
                 <SelectFieldTrigger
                   valueLabel={formatReadableDate(birthday)}
                   placeholder="Select date of birth"
@@ -512,6 +533,21 @@ export function CreateChannelFlow({
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
                   <span>{BIRTHDAY_NOTICE[language] || BIRTHDAY_NOTICE.en}</span>
                 </div>
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={dobConfirmed}
+                    onChange={(e) => {
+                      setDobConfirmed(e.target.checked);
+                      if (stepError) setStepError('');
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0266b8] focus:ring-[#0266b8] shrink-0"
+                  />
+                  <span className="text-[11px] text-slate-700 leading-snug">
+                    I confirm my date of birth is accurate. False age information may lead to loss
+                    of monetization or channel removal.
+                  </span>
+                </label>
               </div>
 
               <div className="space-y-1">

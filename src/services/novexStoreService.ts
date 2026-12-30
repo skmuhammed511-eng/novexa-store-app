@@ -168,7 +168,7 @@ export function suggestMixedCaseHandle(channelName: string): string {
   return joined;
 }
 
-export function isAtLeast13(birthday: string): boolean {
+export function isAtLeast15(birthday: string): boolean {
   if (!birthday) return false;
   const dob = new Date(birthday);
   if (Number.isNaN(dob.getTime())) return false;
@@ -176,7 +176,7 @@ export function isAtLeast13(birthday: string): boolean {
   let age = now.getFullYear() - dob.getFullYear();
   const m = now.getMonth() - dob.getMonth();
   if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age -= 1;
-  return age >= 13;
+  return age >= 15;
 }
 
 function safeParse<T>(key: string, fallback: T): T {
@@ -382,12 +382,24 @@ export const novexStoreService = {
             const rows = snap.docs.map((d) => {
               const data = d.data() as Channel;
               const guidelines = { ...DEFAULT_GUIDELINES, ...(data.guidelines || {}) };
-              return {
+              const normalizedChannel: Channel = {
                 ...data,
                 id: d.id,
                 guidelines,
-                suspended: Boolean(data.suspended || areAllGuidelinesViolated(guidelines)),
+                balanceINR: Number(data.balanceINR ?? data.estimatedEarnings ?? 0),
+                pendingINR: Number(data.pendingINR || 0),
+                lifetimeEarningsINR: Number(
+                  data.lifetimeEarningsINR ?? data.balanceINR ?? data.estimatedEarnings ?? 0
+                ),
+                payoutHistory: Array.isArray(data.payoutHistory) ? data.payoutHistory : [],
+                dobSetAt: data.dobSetAt || data.birthdayUpdatedAt || (data.birthday ? data.joinDate : undefined),
+                dobEditCount: Number(data.dobEditCount || 0),
+                dobLocked: Boolean(data.dobLocked),
               };
+              normalizedChannel.suspended = Boolean(
+                data.suspended || areAllGuidelinesViolated(guidelines, normalizedChannel)
+              );
+              return normalizedChannel;
             });
             callbacks.onChannels(rows);
           },
@@ -478,8 +490,11 @@ export const novexStoreService = {
   // === Real Firestore Mutations ===
   async submitApp(
     input: NewAppInput,
-    options?: { initialStatus?: 'pending' | 'approved' }
+    options?: { initialStatus?: 'pending' | 'approved'; isOfficialChannel?: boolean }
   ): Promise<StoreApp> {
+    if (!options?.isOfficialChannel && checkReservedBrandName(input.name)) {
+      throw new Error(RESERVED_BRAND_ERROR);
+    }
     const now = new Date().toISOString();
     const url = normalizeExternalUrl(input.url);
     const id = `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -529,8 +544,12 @@ export const novexStoreService = {
       category?: StoreApp['category'];
       isPaid?: boolean;
       visibility?: AppVisibility;
-    }
+    },
+    options?: { isOfficialChannel?: boolean }
   ): Promise<void> {
+    if (!options?.isOfficialChannel && checkReservedBrandName(patch.name)) {
+      throw new Error(RESERVED_BRAND_ERROR);
+    }
     // URL / displayUrl are intentionally immutable after publishing and NEVER written here.
     const updateData: Partial<StoreApp> = {
       name: patch.name.trim(),
@@ -677,7 +696,9 @@ export const novexStoreService = {
       country?: string;
       birthday?: string;
       birthdayUpdatedAt?: string;
-      ageVerificationStatus?: 'none' | 'selfie-checked';
+      dobSetAt?: string;
+      dobEditCount?: number;
+      dobLocked?: boolean;
       guidelines?: AccountGuidelines;
     },
     options?: { isExempt?: boolean }
@@ -776,7 +797,10 @@ export const novexStoreService = {
       ...channel.guidelines,
       [key]: value,
     };
-    const allViolated = areAllGuidelinesViolated(nextGuidelines);
+    const allViolated = areAllGuidelinesViolated(nextGuidelines, {
+      ...channel,
+      guidelines: nextGuidelines,
+    });
     // IMPORTANT: Never auto-demonetize an already-monetized channel silently.
     // Only the Owner manually decides to click the conditional Demonetize button.
     await updateDoc(doc(db, COLLECTIONS.channels, channel.id), {
