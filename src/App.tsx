@@ -744,7 +744,16 @@ export default function App() {
 
   const handleUpdateChannelDetails = async (
     channelId: string,
-    patch: { name: string; description: string; logoUrl: string; country?: string }
+    patch: {
+      name: string;
+      description: string;
+      logoUrl: string;
+      country?: string;
+      birthday?: string;
+      birthdayUpdatedAt?: string;
+      ageVerificationStatus?: 'none' | 'selfie-checked';
+      guidelines?: Channel['guidelines'];
+    }
   ) => {
     try {
       const target = channels.find((c) => c.id === channelId);
@@ -1498,6 +1507,7 @@ export default function App() {
           />
         ) : screen.type === 'create-channel' ? (
           <CreateChannelFlow
+            language={language}
             activeAccount={activeAccount}
             hasDeviceChannel={hasDeviceChannel}
             isOwnerAuthenticated={ownerUnlocked}

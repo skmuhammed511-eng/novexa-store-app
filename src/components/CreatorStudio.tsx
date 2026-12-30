@@ -5,8 +5,9 @@ import {
   ArrowLeft,
   Award,
   BarChart3,
+  Calendar,
+  Camera,
   CheckCircle2,
-  ChevronDown,
   ExternalLink,
   Eye,
   EyeOff,
@@ -44,15 +45,24 @@ import {
   ChannelAppeal,
   checkReservedBrandName,
   COUNTRY_CURRENCY_OPTIONS,
+  DEFAULT_GUIDELINES,
   getCurrencyForCountry,
   getVisibilityLabel,
   GUIDELINE_LABELS,
+  isAgeEligible14Half,
   isOfficialCompanyDtcChannel,
   NewAppInput,
   RESERVED_BRAND_ERROR,
   StoreApp,
 } from '../types/store';
 import { AppLogo } from './AppLogo';
+import {
+  AppDatePickerModal,
+  AppSelectModal,
+  formatReadableDate,
+  SelectFieldTrigger,
+  SelfieVerifyModal,
+} from './AppPickers';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
 import { StudioInitialTab } from './ChannelPage';
 import { ImageCropperModal } from './ImageCropperModal';
@@ -85,7 +95,16 @@ interface CreatorStudioProps {
   onUpdateChannelLogo: (channelId: string, logoUrl: string) => Promise<void>;
   onUpdateChannelDetails: (
     channelId: string,
-    patch: { name: string; description: string; logoUrl: string; country?: string }
+    patch: {
+      name: string;
+      description: string;
+      logoUrl: string;
+      country?: string;
+      birthday?: string;
+      birthdayUpdatedAt?: string;
+      ageVerificationStatus?: 'none' | 'selfie-checked';
+      guidelines?: Channel['guidelines'];
+    }
   ) => Promise<void>;
   onActivatePartner: (channelId: string) => Promise<void>;
   onResetMonetizationTest?: (channelId: string) => Promise<void>;
@@ -129,14 +148,30 @@ export function CreatorStudio({
   const [visibility, setVisibility] = useState<AppVisibility>('public');
   const [submitting, setSubmitting] = useState(false);
 
-  // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description, Country)
+  // Dedicated Edit Channel modal state (ONLY place to edit Channel Logo, Name, Description, Country, Birthday)
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState(channel.name);
   const [editDesc, setEditDesc] = useState(channel.description);
   const [editLogo, setEditLogo] = useState(channel.logoUrl);
   const [editCountry, setEditCountry] = useState(channel.country || '');
+  const [editBirthday, setEditBirthday] = useState(channel.birthday || '');
+  const [pendingSelfieBirthday, setPendingSelfieBirthday] = useState(false);
+  const [selfieOpen, setSelfieOpen] = useState(false);
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Unified native-app-style picker modal state
+  const [pickerOpen, setPickerOpen] = useState<
+    | null
+    | 'create-category'
+    | 'create-pricing'
+    | 'create-visibility'
+    | 'edit-category'
+    | 'edit-pricing'
+    | 'edit-visibility'
+    | 'edit-country'
+    | 'edit-birthday'
+  >(null);
 
   // Edit Published App modal state (Logo, Name, Description, Category, Pricing, Visibility — URL permanently locked)
   const [editingApp, setEditingApp] = useState<StoreApp | null>(null);
@@ -176,6 +211,8 @@ export function CreatorStudio({
     setEditDesc(channel.description);
     setEditLogo(channel.logoUrl);
     setEditCountry(channel.country || (isOfficialCompanyDtcChannel(channel) ? 'India' : ''));
+    setEditBirthday(channel.birthday || '');
+    setPendingSelfieBirthday(false);
     setEditError('');
     setEditOpen(true);
   };
@@ -183,6 +220,39 @@ export function CreatorStudio({
   const exemptBrandCheck = Boolean(
     isOwnerAuthenticated || isOfficialStudio || channel.isOfficial || isOfficialCompanyDtcChannel(channel)
   );
+
+  const commitChannelSave = async (verifiedBySelfie = false) => {
+    setSavingEdit(true);
+    try {
+      const birthdayChanged = Boolean(editBirthday && editBirthday !== (channel.birthday || ''));
+      const nextGuidelines = birthdayChanged
+        ? {
+            ...DEFAULT_GUIDELINES,
+            ...channel.guidelines,
+            ageEligibility: isAgeEligible14Half(editBirthday) ? ('none' as const) : ('flag' as const),
+          }
+        : undefined;
+
+      await onUpdateChannelDetails(channel.id, {
+        name: editName.trim(),
+        description: editDesc.trim(),
+        logoUrl: editLogo.trim(),
+        ...(editCountry.trim() ? { country: editCountry.trim() } : {}),
+        ...(birthdayChanged
+          ? {
+              birthday: editBirthday,
+              birthdayUpdatedAt: new Date().toISOString(),
+              ageVerificationStatus: verifiedBySelfie ? 'selfie-checked' : channel.ageVerificationStatus || 'none',
+              guidelines: nextGuidelines,
+            }
+          : {}),
+      });
+      setPendingSelfieBirthday(false);
+      setEditOpen(false);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const handleSaveEditChannel = async (e: FormEvent) => {
     e.preventDefault();
@@ -195,18 +265,13 @@ export function CreatorStudio({
       setEditError(RESERVED_BRAND_ERROR);
       return;
     }
-    setSavingEdit(true);
-    try {
-      await onUpdateChannelDetails(channel.id, {
-        name: editName.trim(),
-        description: editDesc.trim(),
-        logoUrl: editLogo.trim(),
-        ...(editCountry.trim() ? { country: editCountry.trim() } : {}),
-      });
-      setEditOpen(false);
-    } finally {
-      setSavingEdit(false);
+    const birthdayChanged = Boolean(editBirthday && editBirthday !== (channel.birthday || ''));
+    // Changing an existing birthday triggers our zero-server-cost on-device selfie check
+    if (birthdayChanged && !pendingSelfieBirthday && !isOfficialCompanyDtcChannel(channel)) {
+      setSelfieOpen(true);
+      return;
     }
+    await commitChannelSave(pendingSelfieBirthday);
   };
 
   const channelApps = useMemo(
@@ -418,6 +483,108 @@ export function CreatorStudio({
         }}
       />
 
+      {/* Native-App-Style Picker Popups (zero ugly browser selects) */}
+      <AppSelectModal
+        open={pickerOpen === 'create-category'}
+        title="Select App Category"
+        value={category}
+        searchable
+        searchPlaceholder="Search category..."
+        options={APP_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+        onSelect={(val) => setCategory(val as AppCategory)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'create-pricing'}
+        title="Select Pricing"
+        value={isPaid ? 'paid' : 'free'}
+        options={[
+          { value: 'free', label: 'Free', sublabel: 'Available at zero cost' },
+          { value: 'paid', label: 'Paid', sublabel: 'Paid release or subscription' },
+        ]}
+        onSelect={(val) => setIsPaid(val === 'paid')}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'create-visibility'}
+        title="Select Visibility"
+        value={visibility === 'supporters' ? 'unlisted' : visibility}
+        options={[
+          { value: 'public', label: 'Public', sublabel: 'Visible to everyone in Novexa Store' },
+          { value: 'unlisted', label: 'Unlisted', sublabel: 'Only users who support your channel' },
+          { value: 'private', label: 'Private', sublabel: 'Only you can open it (no monetization count)' },
+        ]}
+        onSelect={(val) => setVisibility(val as AppVisibility)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'edit-category'}
+        title="Select App Category"
+        value={editAppCategory}
+        searchable
+        searchPlaceholder="Search category..."
+        options={APP_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+        onSelect={(val) => setEditAppCategory(val as AppCategory)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'edit-pricing'}
+        title="Select Pricing"
+        value={editAppIsPaid ? 'paid' : 'free'}
+        options={[
+          { value: 'free', label: 'Free', sublabel: 'Available at zero cost' },
+          { value: 'paid', label: 'Paid', sublabel: 'Paid release or subscription' },
+        ]}
+        onSelect={(val) => setEditAppIsPaid(val === 'paid')}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'edit-visibility'}
+        title="Select Visibility"
+        value={editAppVisibility === 'supporters' ? 'unlisted' : editAppVisibility}
+        options={[
+          { value: 'public', label: 'Public', sublabel: 'Visible to everyone in Novexa Store' },
+          { value: 'unlisted', label: 'Unlisted', sublabel: 'Only users who support your channel' },
+          { value: 'private', label: 'Private', sublabel: 'Only you can open it (no monetization count)' },
+        ]}
+        onSelect={(val) => setEditAppVisibility(val as AppVisibility)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'edit-country'}
+        title="Select Country"
+        subtitle="India & neighboring countries shown first"
+        value={editCountry}
+        searchable
+        searchPlaceholder="Search country..."
+        options={COUNTRY_CURRENCY_OPTIONS.map((opt) => ({
+          value: opt.country,
+          label: opt.country,
+          badge: `${opt.code} · ${opt.symbol.trim()}`,
+        }))}
+        onSelect={(val) => setEditCountry(val)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppDatePickerModal
+        open={pickerOpen === 'edit-birthday'}
+        title="Update Date of Birth"
+        subtitle="A free on-device selfie check is required when saving a new birth date"
+        value={editBirthday}
+        onConfirm={(iso) => {
+          setEditBirthday(iso);
+          setPendingSelfieBirthday(false);
+        }}
+        onClose={() => setPickerOpen(null)}
+      />
+      <SelfieVerifyModal
+        open={selfieOpen}
+        onVerified={() => {
+          setPendingSelfieBirthday(true);
+          void commitChannelSave(true);
+        }}
+        onClose={() => setSelfieOpen(false)}
+      />
+
       {/* Dedicated Edit Published App Modal (Logo, Name, Description, Pricing — URL LOCKED) */}
       {editingApp && (
         <div
@@ -509,51 +676,32 @@ export function CreatorStudio({
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Category</label>
-                <div className="relative">
-                  <select
-                    value={editAppCategory}
-                    onChange={(e) => setEditAppCategory(e.target.value as AppCategory)}
-                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                  >
-                    {APP_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
+                <SelectFieldTrigger
+                  valueLabel={editAppCategory}
+                  onClick={() => setPickerOpen('edit-category')}
+                />
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Pricing</label>
-                <div className="relative">
-                  <select
-                    value={editAppIsPaid ? 'paid' : 'free'}
-                    onChange={(e) => setEditAppIsPaid(e.target.value === 'paid')}
-                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                  >
-                    <option value="free">Free</option>
-                    <option value="paid">Paid</option>
-                  </select>
-                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
+                <SelectFieldTrigger
+                  valueLabel={editAppIsPaid ? 'Paid' : 'Free'}
+                  onClick={() => setPickerOpen('edit-pricing')}
+                />
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Visibility</label>
-                <div className="relative">
-                  <select
-                    value={editAppVisibility === 'supporters' ? 'unlisted' : editAppVisibility}
-                    onChange={(e) => setEditAppVisibility(e.target.value as AppVisibility)}
-                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                  >
-                    <option value="public">Public — Everyone</option>
-                    <option value="unlisted">Unlisted — Supporters Only</option>
-                    <option value="private">Private — Only You</option>
-                  </select>
-                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
+                <SelectFieldTrigger
+                  valueLabel={
+                    editAppVisibility === 'public'
+                      ? 'Public — Everyone'
+                      : editAppVisibility === 'unlisted' || editAppVisibility === 'supporters'
+                        ? 'Unlisted — Supporters Only'
+                        : 'Private — Only You'
+                  }
+                  onClick={() => setPickerOpen('edit-visibility')}
+                />
                 <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
                   {editAppVisibility === 'public'
                     ? 'Visible to everyone in Novexa Store.'
@@ -674,25 +822,31 @@ export function CreatorStudio({
                 <label className="text-xs font-bold text-slate-700">
                   Country (sets earnings currency)
                 </label>
-                <div className="relative">
-                  <select
-                    value={editCountry}
-                    onChange={(e) => setEditCountry(e.target.value)}
-                    className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                  >
-                    <option value="">Select Country</option>
-                    {editCountry &&
-                      !COUNTRY_CURRENCY_OPTIONS.some(
-                        (opt) => opt.country.toLowerCase() === editCountry.toLowerCase()
-                      ) && <option value={editCountry}>{editCountry}</option>}
-                    {COUNTRY_CURRENCY_OPTIONS.map((opt) => (
-                      <option key={opt.country} value={opt.country}>
-                        {opt.country} ({opt.code} · {opt.symbol.trim()})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
+                <SelectFieldTrigger
+                  valueLabel={editCountry}
+                  placeholder="Search & select country"
+                  icon={<Globe className="h-4.5 w-4.5" />}
+                  onClick={() => setPickerOpen('edit-country')}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#0266b8]" />
+                  Date of Birth
+                </label>
+                <SelectFieldTrigger
+                  valueLabel={formatReadableDate(editBirthday)}
+                  placeholder="Select date of birth"
+                  icon={<Calendar className="h-4.5 w-4.5" />}
+                  onClick={() => setPickerOpen('edit-birthday')}
+                />
+                {editBirthday && editBirthday !== (channel.birthday || '') && !isOfficialCompanyDtcChannel(channel) && (
+                  <p className="text-[11px] text-[#0266b8] font-medium flex items-center gap-1.5 pt-0.5">
+                    <Camera className="h-3.5 w-3.5 shrink-0" />
+                    Saving a new birth date opens a free on-device live selfie check (nothing uploaded).
+                  </p>
+                )}
               </div>
 
               <button
@@ -767,7 +921,7 @@ export function CreatorStudio({
                 Channel Auto-Suspended — Appeal to {APPEALS_EMAIL}
               </h2>
               <p className="text-xs sm:text-sm text-slate-700 mt-1">
-                All 5 community guidelines currently have active warnings or flags. Submit an appeal
+                All 6 community guidelines currently have active warnings or flags. Submit an appeal
                 below for review.
               </p>
             </div>
@@ -1108,51 +1262,32 @@ export function CreatorStudio({
 
           <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700">Category</label>
-            <div className="relative">
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as AppCategory)}
-                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-              >
-                {APP_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-            </div>
+            <SelectFieldTrigger
+              valueLabel={category}
+              onClick={() => setPickerOpen('create-category')}
+            />
           </div>
 
           <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700">Pricing</label>
-            <div className="relative">
-              <select
-                value={isPaid ? 'paid' : 'free'}
-                onChange={(e) => setIsPaid(e.target.value === 'paid')}
-                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-              >
-                <option value="free">Free</option>
-                <option value="paid">Paid</option>
-              </select>
-              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-            </div>
+            <SelectFieldTrigger
+              valueLabel={isPaid ? 'Paid' : 'Free'}
+              onClick={() => setPickerOpen('create-pricing')}
+            />
           </div>
 
           <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700">Visibility</label>
-            <div className="relative">
-              <select
-                value={visibility === 'supporters' ? 'unlisted' : visibility}
-                onChange={(e) => setVisibility(e.target.value as AppVisibility)}
-                className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-              >
-                <option value="public">Public — Everyone</option>
-                <option value="unlisted">Unlisted — Supporters Only</option>
-                <option value="private">Private — Only You</option>
-              </select>
-              <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-            </div>
+            <SelectFieldTrigger
+              valueLabel={
+                visibility === 'public'
+                  ? 'Public — Everyone'
+                  : visibility === 'unlisted' || visibility === 'supporters'
+                    ? 'Unlisted — Supporters Only'
+                    : 'Private — Only You'
+              }
+              onClick={() => setPickerOpen('create-visibility')}
+            />
             <p className="text-[11px] text-slate-500 leading-snug pt-0.5">
               {visibility === 'public'
                 ? 'Visible to everyone in Novexa Store.'

@@ -192,7 +192,7 @@ export function TrustInfoModal({ section, onClose }: TrustInfoModalProps) {
                 <strong>not</strong> host or distribute raw third-party APK files.
               </p>
               <p>
-                Creator submissions stay in review until verified against our 5 community safety
+                Creator submissions stay in review until verified against our 6 community safety
                 guidelines. Users can report third-party listings anytime from the card menu.
               </p>
             </>

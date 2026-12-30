@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
-  ChevronDown,
   ExternalLink,
   Eye,
   Flag,
@@ -67,6 +66,7 @@ import {
   SupportTicket,
 } from '../types/store';
 import { AppLogo } from './AppLogo';
+import { AppSelectModal, SelectFieldTrigger } from './AppPickers';
 import { BadgeSvg, ChannelBadges, MonetizedBadge } from './BadgeSvg';
 import { getOfficialLinkMeta, getOfficialLinkStyle, OfficialLinkIcon } from './ExploreLinksSheet';
 import { ImageCropperModal } from './ImageCropperModal';
@@ -168,7 +168,7 @@ export function OwnerStudio({
   const [offDesc, setOffDesc] = useState('');
   const [offLogo, setOffLogo] = useState('');
   const [cropFile, setCropFile] = useState<File | null>(null);
-  const [cropTarget, setCropTarget] = useState<'official-logo' | 'app-logo'>('official-logo');
+  const [cropTarget, setCropTarget] = useState<'official-logo' | 'app-logo' | 'link-logo'>('official-logo');
 
   // Direct publish app form (Owner Studio & Official Channels)
   const [pubChannelId, setPubChannelId] = useState('');
@@ -184,10 +184,16 @@ export function OwnerStudio({
   // Official Links form (shown under YouTube-style Explore Compass icon)
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const [linkType, setLinkType] = useState<OfficialLinkType>('website');
-  const [linkBtnLabel, setLinkBtnLabel] = useState('Open in Website');
+  const [linkLogo, setLinkLogo] = useState('');
+  const [linkType, setLinkType] = useState<OfficialLinkType>('app');
+  const [linkBtnLabel, setLinkBtnLabel] = useState('Open App');
   const [linkDesc, setLinkDesc] = useState('');
   const [linkSubmitting, setLinkSubmitting] = useState(false);
+
+  // Unified native-app-like popup picker state
+  const [pickerOpen, setPickerOpen] = useState<
+    null | 'pub-channel' | 'pub-category' | 'pub-pricing' | 'pub-visibility' | 'off-category' | 'link-type'
+  >(null);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
@@ -268,7 +274,7 @@ export function OwnerStudio({
 
   const handleLogoFile = (
     e: ChangeEvent<HTMLInputElement>,
-    target: 'official-logo' | 'app-logo' = 'official-logo'
+    target: 'official-logo' | 'app-logo' | 'link-logo' = 'official-logo'
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -392,14 +398,96 @@ export function OwnerStudio({
         title={
           cropTarget === 'app-logo'
             ? 'Crop & Resize App Logo'
-            : 'Crop & Resize Official Logo'
+            : cropTarget === 'link-logo'
+              ? 'Crop & Resize Link Logo'
+              : 'Crop & Resize Official Logo'
         }
         onCancel={() => setCropFile(null)}
         onConfirm={(dataUrl) => {
           setCropFile(null);
           if (cropTarget === 'app-logo') setPubLogo(dataUrl);
+          else if (cropTarget === 'link-logo') setLinkLogo(dataUrl);
           else setOffLogo(dataUrl);
         }}
+      />
+
+      {/* Custom App-Style Picker Popups (replaces all native browser selects) */}
+      <AppSelectModal
+        open={pickerOpen === 'pub-channel'}
+        title="Select Official Channel"
+        value={selectedPubChannel?.id || ''}
+        options={officialChannels.map((c) => ({
+          value: c.id,
+          label: c.name,
+          sublabel: c.handle,
+        }))}
+        onSelect={(val) => setPubChannelId(val)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'pub-category'}
+        title="Select App Category"
+        value={pubCategory}
+        searchable
+        searchPlaceholder="Search category..."
+        options={APP_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+        onSelect={(val) => setPubCategory(val as AppCategory)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'pub-pricing'}
+        title="Select Pricing"
+        value={pubIsPaid ? 'paid' : 'free'}
+        options={[
+          { value: 'free', label: 'Free', sublabel: 'Available at zero cost' },
+          { value: 'paid', label: 'Paid', sublabel: 'Paid release or subscription' },
+        ]}
+        onSelect={(val) => setPubIsPaid(val === 'paid')}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'pub-visibility'}
+        title="Select Visibility"
+        value={pubVisibility}
+        options={[
+          { value: 'public', label: 'Public', sublabel: 'Visible to everyone' },
+          { value: 'unlisted', label: 'Unlisted', sublabel: 'Only channel supporters' },
+          { value: 'private', label: 'Private', sublabel: 'Only visible to you' },
+        ]}
+        onSelect={(val) => setPubVisibility(val as AppVisibility)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'off-category'}
+        title="Channel Category"
+        value={offCategory}
+        options={CHANNEL_CATEGORIES.map((c) => ({ value: c, label: c }))}
+        onSelect={(val) => setOffCategory(val)}
+        onClose={() => setPickerOpen(null)}
+      />
+      <AppSelectModal
+        open={pickerOpen === 'link-type'}
+        title="Select Link Type"
+        subtitle="Apps, channels, websites & social pages"
+        value={linkType}
+        searchable
+        searchPlaceholder="Search link type..."
+        options={OFFICIAL_LINK_TYPES.map((lt) => ({
+          value: lt.id,
+          label: lt.label,
+          sublabel: `Default button: ${lt.defaultButton}`,
+          icon: <OfficialLinkIcon type={lt.id} className="h-4.5 w-4.5" />,
+        }))}
+        onSelect={(val) => {
+          const next = val as OfficialLinkType;
+          const prevDefault = getOfficialLinkMeta(linkType).defaultButton;
+          const nextDefault = getOfficialLinkMeta(next).defaultButton;
+          setLinkType(next);
+          if (!linkBtnLabel.trim() || linkBtnLabel === prevDefault) {
+            setLinkBtnLabel(nextDefault);
+          }
+        }}
+        onClose={() => setPickerOpen(null)}
       />
 
       <div className="flex items-center justify-between gap-3">
@@ -730,17 +818,15 @@ export function OwnerStudio({
                   <label className="text-xs font-semibold text-slate-600">
                     Publish As Official Channel *
                   </label>
-                  <select
-                    value={selectedPubChannel?.id || ''}
-                    onChange={(e) => setPubChannelId(e.target.value)}
-                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
-                  >
-                    {officialChannels.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.handle})
-                      </option>
-                    ))}
-                  </select>
+                  <SelectFieldTrigger
+                    valueLabel={
+                      selectedPubChannel
+                        ? `${selectedPubChannel.name} (${selectedPubChannel.handle})`
+                        : ''
+                    }
+                    placeholder="Select Official Channel"
+                    onClick={() => setPickerOpen('pub-channel')}
+                  />
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -786,51 +872,32 @@ export function OwnerStudio({
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Category</label>
-                  <div className="relative">
-                    <select
-                      value={pubCategory}
-                      onChange={(e) => setPubCategory(e.target.value as AppCategory)}
-                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                    >
-                      {APP_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <SelectFieldTrigger
+                    valueLabel={pubCategory}
+                    onClick={() => setPickerOpen('pub-category')}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Pricing</label>
-                  <div className="relative">
-                    <select
-                      value={pubIsPaid ? 'paid' : 'free'}
-                      onChange={(e) => setPubIsPaid(e.target.value === 'paid')}
-                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                    >
-                      <option value="free">Free</option>
-                      <option value="paid">Paid</option>
-                    </select>
-                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <SelectFieldTrigger
+                    valueLabel={pubIsPaid ? 'Paid' : 'Free'}
+                    onClick={() => setPickerOpen('pub-pricing')}
+                  />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Visibility</label>
-                  <div className="relative">
-                    <select
-                      value={pubVisibility}
-                      onChange={(e) => setPubVisibility(e.target.value as AppVisibility)}
-                      className="w-full min-h-[48px] appearance-none pl-4 pr-10 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0266b8]"
-                    >
-                      <option value="public">Public — Everyone</option>
-                      <option value="unlisted">Unlisted — Supporters Only</option>
-                      <option value="private">Private — Only You</option>
-                    </select>
-                    <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <SelectFieldTrigger
+                    valueLabel={
+                      pubVisibility === 'public'
+                        ? 'Public — Everyone'
+                        : pubVisibility === 'unlisted'
+                          ? 'Unlisted — Supporters Only'
+                          : 'Private — Only You'
+                    }
+                    onClick={() => setPickerOpen('pub-visibility')}
+                  />
                 </div>
 
                 <textarea
@@ -935,15 +1002,13 @@ export function OwnerStudio({
                 placeholder="MixedCaseHandle (no @) *"
                 className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white font-sans text-sm text-[#0f172a]"
               />
-              <select
-                value={offCategory}
-                onChange={(e) => setOffCategory(e.target.value)}
-                className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
-              >
-                {CHANNEL_CATEGORIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-600">Channel Category</label>
+                <SelectFieldTrigger
+                  valueLabel={offCategory}
+                  onClick={() => setPickerOpen('off-category')}
+                />
+              </div>
               <textarea
                 rows={2}
                 value={offDesc}
@@ -971,8 +1036,8 @@ export function OwnerStudio({
                   </h2>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Add a Website, YouTube channel, Facebook page, or social link. Visitors tap the
-                  Explore compass icon next to <strong>All</strong> on the Store tab to open it.
+                  Add your own App/Store links, Official Channels, Websites, YouTube, Facebook, or
+                  any link with a custom logo and button label (Open, Download, Install, etc.).
                 </p>
               </div>
 
@@ -991,10 +1056,12 @@ export function OwnerStudio({
                       url: norm,
                       type: linkType,
                       buttonLabel: linkBtnLabel.trim() || getOfficialLinkMeta(linkType).defaultButton,
+                      logoUrl: linkLogo.trim(),
                       description: linkDesc.trim(),
                     });
                     setLinkTitle('');
                     setLinkUrl('');
+                    setLinkLogo('');
                     setLinkDesc('');
                     onToast('Official link published to Explore!');
                   } catch {
@@ -1007,25 +1074,49 @@ export function OwnerStudio({
               >
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-600">Link Type *</label>
-                  <select
-                    value={linkType}
-                    onChange={(e) => {
-                      const next = e.target.value as OfficialLinkType;
-                      const prevDefault = getOfficialLinkMeta(linkType).defaultButton;
-                      const nextDefault = getOfficialLinkMeta(next).defaultButton;
-                      setLinkType(next);
-                      if (!linkBtnLabel.trim() || linkBtnLabel === prevDefault) {
-                        setLinkBtnLabel(nextDefault);
-                      }
-                    }}
-                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
-                  >
-                    {OFFICIAL_LINK_TYPES.map((lt) => (
-                      <option key={lt.id} value={lt.id}>
-                        {lt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <SelectFieldTrigger
+                    valueLabel={getOfficialLinkMeta(linkType).label}
+                    icon={<OfficialLinkIcon type={linkType} className="h-4.5 w-4.5" />}
+                    onClick={() => setPickerOpen('link-type')}
+                  />
+                </div>
+
+                {/* Custom Logo URL + Upload & Crop for Explore Links */}
+                <div className="flex items-center gap-3">
+                  {linkLogo ? (
+                    <img
+                      src={linkLogo}
+                      alt="Link logo preview"
+                      className="h-12 w-12 rounded-2xl object-cover border border-slate-200 bg-white shrink-0"
+                    />
+                  ) : (
+                    <span
+                      className={`h-12 w-12 rounded-2xl border flex items-center justify-center shrink-0 ${
+                        getOfficialLinkStyle(linkType).iconBg
+                      }`}
+                    >
+                      <OfficialLinkIcon type={linkType} className="h-5 w-5" />
+                    </span>
+                  )}
+                  <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={linkLogo}
+                      onChange={(e) => setLinkLogo(e.target.value)}
+                      placeholder="Custom Logo URL (optional)"
+                      className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                    />
+                    <label className="secondary-btn h-[46px] px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap">
+                      <ImagePlus className="h-4 w-4 text-[#0266b8]" />
+                      Upload Logo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleLogoFile(e, 'link-logo')}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <input
@@ -1033,7 +1124,7 @@ export function OwnerStudio({
                   required
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
-                  placeholder="Link Name (e.g. Novexa YouTube Channel) *"
+                  placeholder="Name (e.g. Novexa Facebook Page or My App) *"
                   className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
                 />
 
@@ -1042,17 +1133,37 @@ export function OwnerStudio({
                   required
                   value={linkUrl}
                   onChange={(e) => setLinkUrl(e.target.value)}
-                  placeholder="https://youtube.com/@yourchannel *"
+                  placeholder="https://example.com *"
                   className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
                 />
 
-                <input
-                  type="text"
-                  value={linkBtnLabel}
-                  onChange={(e) => setLinkBtnLabel(e.target.value)}
-                  placeholder="Button Label (e.g. Open, Open in Website)"
-                  className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
-                />
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={linkBtnLabel}
+                    onChange={(e) => setLinkBtnLabel(e.target.value)}
+                    placeholder="Button Label (e.g. Open, Download, Install App)"
+                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['Open', 'Download', 'Install App', 'Open App', 'Open Channel', 'Open Website'].map(
+                      (preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setLinkBtnLabel(preset)}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
+                            linkBtnLabel === preset
+                              ? 'bg-[#0266b8] text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
 
                 <input
                   type="text"
@@ -1086,11 +1197,19 @@ export function OwnerStudio({
                           className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
-                            >
-                              <OfficialLinkIcon type={lnk.type} className="h-4 w-4" />
-                            </span>
+                            {lnk.logoUrl ? (
+                              <img
+                                src={lnk.logoUrl}
+                                alt={lnk.title}
+                                className="h-9 w-9 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
+                              >
+                                <OfficialLinkIcon type={lnk.type} className="h-4 w-4" />
+                              </span>
+                            )}
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-[#0f172a] truncate">
                                 {lnk.title}

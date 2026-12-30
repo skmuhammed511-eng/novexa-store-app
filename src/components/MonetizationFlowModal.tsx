@@ -111,7 +111,7 @@ export function MonetizationFlowModal({
     if (!canJoinPartner) {
       setErrorMsg(
         fiveViolated
-          ? 'Monetization is blocked because all 5 Community Guidelines are violated.'
+          ? 'Monetization is blocked because all 6 Community Guidelines are violated.'
           : 'Complete all eligibility requirements before joining.'
       );
       return;
@@ -247,11 +247,11 @@ export function MonetizationFlowModal({
                   </span>
                   <div className="space-y-0.5 min-w-0">
                     <h4 className="text-sm font-bold text-[#0f172a]">
-                      Ongoing Compliance with 5 Community Guidelines
+                      Ongoing Compliance with 6 Community Guidelines
                     </h4>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Keep your channel free from spam, malicious links, copied apps, and safety
-                      violations. Severe 5/5 guideline violations block eligibility and trigger
+                      Keep your channel free from spam, malicious links, copied apps, and safety or
+                      age violations. Severe 6/6 guideline violations block eligibility and trigger
                       review.
                     </p>
                   </div>
@@ -320,7 +320,7 @@ export function MonetizationFlowModal({
 
                 <div className="space-y-2 pt-2 border-t border-slate-100">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    5 Community Guidelines
+                    6 Community Guidelines
                   </p>
                   {GUIDELINE_LABELS.map((item) => {
                     const violated = !isCompanyDtc && (channel.guidelines[item.key] || 'none') !== 'none';
@@ -355,7 +355,7 @@ export function MonetizationFlowModal({
                 </p>
                 <p>
                   By joining the Partner Program, you agree to keep published apps safe, original,
-                  and aligned with all 5 Community Guidelines. Your monetization badge,{' '}
+                  and aligned with all 6 Community Guidelines. Your monetization badge,{' '}
                   <strong>Join</strong> button, and <strong>Joiners</strong> tab will activate right
                   away.
                 </p>

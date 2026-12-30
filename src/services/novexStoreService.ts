@@ -670,7 +670,16 @@ export const novexStoreService = {
 
   async updateChannelDetails(
     channelId: string,
-    patch: { name?: string; description?: string; logoUrl?: string; country?: string },
+    patch: {
+      name?: string;
+      description?: string;
+      logoUrl?: string;
+      country?: string;
+      birthday?: string;
+      birthdayUpdatedAt?: string;
+      ageVerificationStatus?: 'none' | 'selfie-checked';
+      guidelines?: AccountGuidelines;
+    },
     options?: { isExempt?: boolean }
   ): Promise<void> {
     if (!options?.isExempt && patch.name && checkReservedBrandName(patch.name)) {
@@ -779,7 +788,7 @@ export const novexStoreService = {
       type: 'status',
       title: allViolated ? `Channel Auto-Suspended: ${channel.handle}` : 'Channel Guideline Updated',
       message: allViolated
-        ? `${channel.name} (${channel.handle}) was suspended because all 5 guidelines received active warnings/flags. Submit an appeal to hello@novexamarket.team.`
+        ? `${channel.name} (${channel.handle}) was suspended because all 6 guidelines received active warnings/flags. Submit an appeal to hello@novexamarket.team.`
         : `${channel.name} (${channel.handle}) guideline updated to ${value.toUpperCase()}.`,
     });
   },

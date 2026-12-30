@@ -3,7 +3,6 @@ import {
   Award,
   Bookmark,
   CheckCircle2,
-  ChevronDown,
   Compass,
   Globe,
   Heart,
@@ -20,6 +19,7 @@ import { BADGE_STAGES } from '../data/badges';
 import { LANGUAGE_OPTIONS } from '../i18n/translations';
 import { APPEALS_EMAIL } from '../lib/firebase';
 import { GUIDELINE_LABELS, LanguageCode } from '../types/store';
+import { AppSelectModal, SelectFieldTrigger } from './AppPickers';
 
 interface TipSection {
   id: string;
@@ -108,14 +108,14 @@ const TIPS_TRANSLATIONS: Record<LanguageCode, TipsCopy> = {
         id: 'monetization',
         title: '4 Monetization Criteria (Lifetime 20 Hours)',
         paragraphs: [
-          'Novexa Store tracks four lifetime requirements with zero expiry limits: 1) 300 Supporters, 2) 1,000 Unique User Auto Plays or 3,000 Total clicks, 3) 20 Hours (1,200 minutes) of lifetime App Usage Time, and 4) all 5 Community Guidelines showing green None.',
+          'Novexa Store tracks four lifetime requirements with zero expiry limits: 1) 300 Supporters, 2) 1,000 Unique User Auto Plays or 3,000 Total clicks, 3) 20 Hours (1,200 minutes) of lifetime App Usage Time, and 4) all 6 Community Guidelines showing green None.',
           'Once all four criteria turn green, Join Partner Program unlocks inside Creator Studio, and estimated earnings are shown in your channel country currency.',
         ],
       },
     ],
-    guidelinesTitle: '5 Community Guidelines, Auto-Suspend & Appeals',
+    guidelinesTitle: '6 Community Guidelines, Auto-Suspend & Appeals',
     guidelinesLead:
-      'All 5 guidelines must remain green None. If all 5 receive active warnings or flags, the channel is automatically suspended and can appeal directly to',
+      'All 6 guidelines must remain green None. If all 6 receive active warnings or flags, the channel is automatically suspended and can appeal directly to',
     badgesTitle: '10-Stage, 150-Badge Verification System',
     badgesSub: '100 Supporters unlocks Badge #1 (Black Checkmark); 300+ unlocks Badges #2–#150 up to 3 Crore (30M).',
     createBtn: 'Create a Channel',
@@ -768,6 +768,7 @@ export function TipsView({
   onViewChannel: () => void;
 }) {
   const [tipsLang, setTipsLang] = useState<LanguageCode>(language || 'en');
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
   const [speakingCardId, setSpeakingCardId] = useState<string | null>(null);
   const copy = TIPS_TRANSLATIONS[tipsLang];
 
@@ -886,29 +887,37 @@ export function TipsView({
           <p className="text-sm text-slate-600 mt-1">{copy.subheading}</p>
         </div>
 
-        <div className="relative shrink-0 w-full sm:w-56">
-          <Globe className="h-4 w-4 text-[#0284c7] pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <select
-            aria-label={copy.langLabel}
-            value={tipsLang}
-            onChange={(e) => {
-              if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                window.speechSynthesis.cancel();
-                setSpeakingCardId(null);
-              }
-              setTipsLang(e.target.value as LanguageCode);
-            }}
-            className="w-full min-h-[48px] appearance-none pl-10 pr-9 rounded-xl bg-white border border-slate-300 text-sm font-semibold text-[#0f172a] cursor-pointer focus:outline-none focus:border-[#0284c7]"
-          >
-            {LANGUAGE_OPTIONS.map((opt) => (
-              <option key={opt.code} value={opt.code}>
-                {opt.displayLabel}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="h-4 w-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+        <div className="shrink-0 w-full sm:w-56">
+          <SelectFieldTrigger
+            ariaLabel={copy.langLabel}
+            icon={<Globe className="h-4 w-4" />}
+            valueLabel={
+              LANGUAGE_OPTIONS.find((opt) => opt.code === tipsLang)?.displayLabel || 'English'
+            }
+            onClick={() => setLangPickerOpen(true)}
+          />
         </div>
       </div>
+
+      <AppSelectModal
+        open={langPickerOpen}
+        title={copy.langLabel}
+        value={tipsLang}
+        searchable
+        searchPlaceholder="Search language..."
+        options={LANGUAGE_OPTIONS.map((opt) => ({
+          value: opt.code,
+          label: opt.displayLabel,
+        }))}
+        onSelect={(val) => {
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            setSpeakingCardId(null);
+          }
+          setTipsLang(val as LanguageCode);
+        }}
+        onClose={() => setLangPickerOpen(false)}
+      />
 
       {/* PART 1: General Visitor & Profile Tips FIRST */}
       <div className="space-y-3">

@@ -57,7 +57,8 @@ export type GuidelineKey =
   | 'maliciousHarmfulLinks'
   | 'copiedCopyrightedApps'
   | 'safetyPolicyViolations'
-  | 'communityConduct';
+  | 'communityConduct'
+  | 'ageEligibility';
 
 export type GuidelineState = 'none' | 'warning' | 'flag';
 
@@ -88,6 +89,11 @@ export const GUIDELINE_LABELS: { key: GuidelineKey; label: string; description: 
     key: 'communityConduct',
     label: 'Community Conduct',
     description: 'Respectful conduct toward creators, visitors, and reviewers.',
+  },
+  {
+    key: 'ageEligibility',
+    label: 'Age & Account Eligibility',
+    description: 'Accurate birth date and eligible creator age (14.5+ years).',
   },
 ];
 
@@ -141,6 +147,8 @@ export interface Channel {
   country: string;
   gender: string;
   birthday: string;
+  birthdayUpdatedAt?: string;
+  ageVerificationStatus?: 'none' | 'selfie-checked';
   joinDate: string;
   supporters: number;
   supportedBy: string[];
@@ -237,6 +245,8 @@ export interface NewAppInput {
 }
 
 export type OfficialLinkType =
+  | 'app'
+  | 'channel'
   | 'website'
   | 'youtube'
   | 'facebook'
@@ -253,7 +263,9 @@ export const OFFICIAL_LINK_TYPES: {
   label: string;
   defaultButton: string;
 }[] = [
-  { id: 'website', label: 'Website', defaultButton: 'Open in Website' },
+  { id: 'app', label: 'App / Store Link', defaultButton: 'Open App' },
+  { id: 'channel', label: 'Official Channel', defaultButton: 'Open Channel' },
+  { id: 'website', label: 'Website', defaultButton: 'Open Website' },
   { id: 'youtube', label: 'YouTube Channel', defaultButton: 'Open YouTube' },
   { id: 'facebook', label: 'Facebook Page', defaultButton: 'Open Facebook' },
   { id: 'instagram', label: 'Instagram', defaultButton: 'Open Instagram' },
@@ -271,6 +283,7 @@ export interface OfficialLink {
   url: string;
   type: OfficialLinkType;
   buttonLabel: string;
+  logoUrl?: string;
   description?: string;
   createdAt: string;
 }
@@ -305,27 +318,123 @@ export interface CountryCurrencyInfo {
 }
 
 export const COUNTRY_CURRENCY_OPTIONS: CountryCurrencyInfo[] = [
+  // India & neighboring countries FIRST
   { country: 'India', symbol: '₹', code: 'INR' },
   { country: 'Bangladesh', symbol: '৳', code: 'BDT' },
-  { country: 'United States', symbol: '$', code: 'USD' },
-  { country: 'United Kingdom', symbol: '£', code: 'GBP' },
   { country: 'Pakistan', symbol: 'Rs', code: 'PKR' },
-  { country: 'Canada', symbol: 'CA$', code: 'CAD' },
-  { country: 'Australia', symbol: 'A$', code: 'AUD' },
-  { country: 'Germany', symbol: '€', code: 'EUR' },
-  { country: 'France', symbol: '€', code: 'EUR' },
-  { country: 'Spain', symbol: '€', code: 'EUR' },
-  { country: 'Italy', symbol: '€', code: 'EUR' },
-  { country: 'Japan', symbol: '¥', code: 'JPY' },
-  { country: 'United Arab Emirates', symbol: 'AED ', code: 'AED' },
-  { country: 'Saudi Arabia', symbol: 'SAR ', code: 'SAR' },
-  { country: 'Singapore', symbol: 'S$', code: 'SGD' },
-  { country: 'Malaysia', symbol: 'RM', code: 'MYR' },
-  { country: 'Indonesia', symbol: 'Rp', code: 'IDR' },
-  { country: 'Brazil', symbol: 'R$', code: 'BRL' },
   { country: 'Nepal', symbol: 'रू', code: 'NPR' },
   { country: 'Sri Lanka', symbol: 'Rs', code: 'LKR' },
+  { country: 'Bhutan', symbol: 'Nu', code: 'BTN' },
+  { country: 'Maldives', symbol: 'Rf', code: 'MVR' },
+  { country: 'Myanmar', symbol: 'K', code: 'MMK' },
+  { country: 'Afghanistan', symbol: '؋', code: 'AFN' },
+  { country: 'China', symbol: '¥', code: 'CNY' },
+  // Rest of the world
+  { country: 'Albania', symbol: 'L', code: 'ALL' },
+  { country: 'Algeria', symbol: 'DA ', code: 'DZD' },
+  { country: 'Argentina', symbol: 'AR$', code: 'ARS' },
+  { country: 'Armenia', symbol: '֏', code: 'AMD' },
+  { country: 'Australia', symbol: 'A$', code: 'AUD' },
+  { country: 'Austria', symbol: '€', code: 'EUR' },
+  { country: 'Azerbaijan', symbol: '₼', code: 'AZN' },
+  { country: 'Bahrain', symbol: 'BD ', code: 'BHD' },
+  { country: 'Belgium', symbol: '€', code: 'EUR' },
+  { country: 'Bolivia', symbol: 'Bs', code: 'BOB' },
+  { country: 'Brazil', symbol: 'R$', code: 'BRL' },
+  { country: 'Brunei', symbol: 'B$', code: 'BND' },
+  { country: 'Bulgaria', symbol: 'лв', code: 'BGN' },
+  { country: 'Cambodia', symbol: '៛', code: 'KHR' },
+  { country: 'Cameroon', symbol: 'FCFA ', code: 'XAF' },
+  { country: 'Canada', symbol: 'CA$', code: 'CAD' },
+  { country: 'Chile', symbol: 'CL$', code: 'CLP' },
+  { country: 'Colombia', symbol: 'CO$', code: 'COP' },
+  { country: 'Costa Rica', symbol: '₡', code: 'CRC' },
+  { country: 'Croatia', symbol: '€', code: 'EUR' },
+  { country: 'Cyprus', symbol: '€', code: 'EUR' },
+  { country: 'Czechia', symbol: 'Kč', code: 'CZK' },
+  { country: 'Denmark', symbol: 'kr', code: 'DKK' },
+  { country: 'Dominican Republic', symbol: 'RD$', code: 'DOP' },
+  { country: 'Ecuador', symbol: '$', code: 'USD' },
+  { country: 'Egypt', symbol: 'E£', code: 'EGP' },
+  { country: 'Estonia', symbol: '€', code: 'EUR' },
+  { country: 'Ethiopia', symbol: 'Br ', code: 'ETB' },
+  { country: 'Finland', symbol: '€', code: 'EUR' },
+  { country: 'France', symbol: '€', code: 'EUR' },
+  { country: 'Georgia', symbol: '₾', code: 'GEL' },
+  { country: 'Germany', symbol: '€', code: 'EUR' },
+  { country: 'Ghana', symbol: '₵', code: 'GHS' },
+  { country: 'Greece', symbol: '€', code: 'EUR' },
+  { country: 'Hong Kong', symbol: 'HK$', code: 'HKD' },
+  { country: 'Hungary', symbol: 'Ft', code: 'HUF' },
+  { country: 'Iceland', symbol: 'kr', code: 'ISK' },
+  { country: 'Indonesia', symbol: 'Rp', code: 'IDR' },
+  { country: 'Iran', symbol: '﷼', code: 'IRR' },
+  { country: 'Iraq', symbol: 'IQD ', code: 'IQD' },
+  { country: 'Ireland', symbol: '€', code: 'EUR' },
+  { country: 'Israel', symbol: '₪', code: 'ILS' },
+  { country: 'Italy', symbol: '€', code: 'EUR' },
+  { country: 'Jamaica', symbol: 'J$', code: 'JMD' },
+  { country: 'Japan', symbol: '¥', code: 'JPY' },
+  { country: 'Jordan', symbol: 'JD ', code: 'JOD' },
+  { country: 'Kazakhstan', symbol: '₸', code: 'KZT' },
+  { country: 'Kenya', symbol: 'KSh ', code: 'KES' },
+  { country: 'Kuwait', symbol: 'KD ', code: 'KWD' },
+  { country: 'Kyrgyzstan', symbol: 'с', code: 'KGS' },
+  { country: 'Laos', symbol: '₭', code: 'LAK' },
+  { country: 'Latvia', symbol: '€', code: 'EUR' },
+  { country: 'Lebanon', symbol: 'L£', code: 'LBP' },
+  { country: 'Lithuania', symbol: '€', code: 'EUR' },
+  { country: 'Luxembourg', symbol: '€', code: 'EUR' },
+  { country: 'Malaysia', symbol: 'RM', code: 'MYR' },
+  { country: 'Malta', symbol: '€', code: 'EUR' },
+  { country: 'Mexico', symbol: 'MX$', code: 'MXN' },
+  { country: 'Mongolia', symbol: '₮', code: 'MNT' },
+  { country: 'Morocco', symbol: 'MAD ', code: 'MAD' },
+  { country: 'Netherlands', symbol: '€', code: 'EUR' },
+  { country: 'New Zealand', symbol: 'NZ$', code: 'NZD' },
+  { country: 'Nigeria', symbol: '₦', code: 'NGN' },
+  { country: 'Norway', symbol: 'kr', code: 'NOK' },
+  { country: 'Oman', symbol: 'OMR ', code: 'OMR' },
+  { country: 'Panama', symbol: 'B/.', code: 'PAB' },
+  { country: 'Paraguay', symbol: '₲', code: 'PYG' },
+  { country: 'Peru', symbol: 'S/', code: 'PEN' },
+  { country: 'Philippines', symbol: '₱', code: 'PHP' },
+  { country: 'Poland', symbol: 'zł', code: 'PLN' },
+  { country: 'Portugal', symbol: '€', code: 'EUR' },
+  { country: 'Qatar', symbol: 'QR ', code: 'QAR' },
+  { country: 'Romania', symbol: 'lei', code: 'RON' },
+  { country: 'Russia', symbol: '₽', code: 'RUB' },
+  { country: 'Saudi Arabia', symbol: 'SAR ', code: 'SAR' },
+  { country: 'Senegal', symbol: 'CFA ', code: 'XOF' },
+  { country: 'Serbia', symbol: 'din', code: 'RSD' },
+  { country: 'Singapore', symbol: 'S$', code: 'SGD' },
+  { country: 'Slovakia', symbol: '€', code: 'EUR' },
+  { country: 'Slovenia', symbol: '€', code: 'EUR' },
+  { country: 'South Africa', symbol: 'R', code: 'ZAR' },
+  { country: 'South Korea', symbol: '₩', code: 'KRW' },
+  { country: 'Spain', symbol: '€', code: 'EUR' },
+  { country: 'Sweden', symbol: 'kr', code: 'SEK' },
+  { country: 'Switzerland', symbol: 'CHF ', code: 'CHF' },
+  { country: 'Taiwan', symbol: 'NT$', code: 'TWD' },
+  { country: 'Tajikistan', symbol: 'SM', code: 'TJS' },
+  { country: 'Tanzania', symbol: 'TSh ', code: 'TZS' },
+  { country: 'Thailand', symbol: '฿', code: 'THB' },
+  { country: 'Tunisia', symbol: 'DT ', code: 'TND' },
+  { country: 'Turkey', symbol: '₺', code: 'TRY' },
+  { country: 'Uganda', symbol: 'USh ', code: 'UGX' },
+  { country: 'Ukraine', symbol: '₴', code: 'UAH' },
+  { country: 'United Arab Emirates', symbol: 'AED ', code: 'AED' },
+  { country: 'United Kingdom', symbol: '£', code: 'GBP' },
+  { country: 'United States', symbol: '$', code: 'USD' },
+  { country: 'Uruguay', symbol: '$U', code: 'UYU' },
+  { country: 'Uzbekistan', symbol: 'soʻm', code: 'UZS' },
+  { country: 'Venezuela', symbol: 'Bs', code: 'VES' },
+  { country: 'Vietnam', symbol: '₫', code: 'VND' },
+  { country: 'Yemen', symbol: '﷼', code: 'YER' },
+  { country: 'Zimbabwe', symbol: 'US$', code: 'USD' },
 ];
+
+export const WORLD_COUNTRIES = COUNTRY_CURRENCY_OPTIONS;
 
 const COUNTRY_CURRENCY_MAP: { aliases: string[]; symbol: string; code: string }[] = [
   { aliases: ['india', 'in', 'bharat', 'ভারত', 'भारत'], symbol: '₹', code: 'INR' },
@@ -336,7 +445,7 @@ const COUNTRY_CURRENCY_MAP: { aliases: string[]; symbol: string; code: string }[
   { aliases: ['canada', 'ca'], symbol: 'CA$', code: 'CAD' },
   { aliases: ['australia', 'au'], symbol: 'A$', code: 'AUD' },
   {
-    aliases: ['germany', 'de', 'france', 'fr', 'spain', 'es', 'italy', 'it', 'netherlands', 'nl', 'portugal', 'pt', 'belgium', 'be', 'ireland', 'ie', 'austria', 'at', 'europe', 'eu'],
+    aliases: ['germany', 'de', 'france', 'fr', 'spain', 'es', 'italy', 'it', 'netherlands', 'nl', 'portugal', 'pt', 'belgium', 'be', 'ireland', 'ie', 'austria', 'at', 'europe', 'eu', 'finland', 'greece', 'slovakia', 'slovenia', 'estonia', 'latvia', 'lithuania', 'croatia', 'cyprus', 'luxembourg', 'malta'],
     symbol: '€',
     code: 'EUR',
   },
@@ -366,6 +475,10 @@ export function getCurrencyForCountry(
     return { symbol: '₹', code: 'INR' };
   }
   if (normalized) {
+    const exactWorld = COUNTRY_CURRENCY_OPTIONS.find(
+      (entry) => entry.country.toLowerCase() === normalized
+    );
+    if (exactWorld) return { symbol: exactWorld.symbol, code: exactWorld.code };
     const matched = COUNTRY_CURRENCY_MAP.find((entry) =>
       entry.aliases.some((alias) => alias === normalized || (alias.length >= 4 && normalized.includes(alias)))
     );
@@ -380,31 +493,50 @@ export function getVisibilityLabel(vis?: AppVisibility): 'Public' | 'Unlisted' |
   return 'Public';
 }
 
+/** Calculates exact age in fractional years (e.g. 14.5 = 14 years 6 months). */
+export function calculateExactAgeYears(birthday: string): number {
+  if (!birthday) return 0;
+  const dob = new Date(`${birthday}T00:00:00`);
+  if (Number.isNaN(dob.getTime())) return 0;
+  const now = new Date();
+  const diffMs = now.getTime() - dob.getTime();
+  if (diffMs <= 0) return 0;
+  return diffMs / (365.2425 * 24 * 60 * 60 * 1000);
+}
+
+/** Returns true if birthday is at least 14.5 years (14 years 6 months) ago. */
+export function isAgeEligible14Half(birthday: string): boolean {
+  return calculateExactAgeYears(birthday) >= 14.5;
+}
+
 export const DEFAULT_GUIDELINES: AccountGuidelines = {
   spamFakeEngagement: 'none',
   maliciousHarmfulLinks: 'none',
   copiedCopyrightedApps: 'none',
   safetyPolicyViolations: 'none',
   communityConduct: 'none',
+  ageEligibility: 'none',
 };
 
 export function areAllGuidelinesClean(g: AccountGuidelines): boolean {
   return (
-    g.spamFakeEngagement === 'none' &&
-    g.maliciousHarmfulLinks === 'none' &&
-    g.copiedCopyrightedApps === 'none' &&
-    g.safetyPolicyViolations === 'none' &&
-    g.communityConduct === 'none'
+    (g.spamFakeEngagement || 'none') === 'none' &&
+    (g.maliciousHarmfulLinks || 'none') === 'none' &&
+    (g.copiedCopyrightedApps || 'none') === 'none' &&
+    (g.safetyPolicyViolations || 'none') === 'none' &&
+    (g.communityConduct || 'none') === 'none' &&
+    (g.ageEligibility || 'none') === 'none'
   );
 }
 
 export function areAllGuidelinesViolated(g: AccountGuidelines): boolean {
   return (
-    g.spamFakeEngagement !== 'none' &&
-    g.maliciousHarmfulLinks !== 'none' &&
-    g.copiedCopyrightedApps !== 'none' &&
-    g.safetyPolicyViolations !== 'none' &&
-    g.communityConduct !== 'none'
+    (g.spamFakeEngagement || 'none') !== 'none' &&
+    (g.maliciousHarmfulLinks || 'none') !== 'none' &&
+    (g.copiedCopyrightedApps || 'none') !== 'none' &&
+    (g.safetyPolicyViolations || 'none') !== 'none' &&
+    (g.communityConduct || 'none') !== 'none' &&
+    (g.ageEligibility || 'none') !== 'none'
   );
 }
 

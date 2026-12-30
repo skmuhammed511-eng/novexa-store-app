@@ -1,7 +1,16 @@
 import { ChangeEvent, FormEvent, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ImagePlus, ShieldAlert, Sparkles } from 'lucide-react';
 import {
-  isAtLeast13,
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Globe,
+  ImagePlus,
+  ShieldAlert,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import {
   isValidMixedCaseHandle,
   novexStoreService,
   suggestMixedCaseHandle,
@@ -11,13 +20,44 @@ import {
   Channel,
   checkReservedBrandName,
   DEFAULT_GUIDELINES,
+  isAgeEligible14Half,
+  LanguageCode,
   NovexaAccount,
   RESERVED_BRAND_ERROR,
+  WORLD_COUNTRIES,
 } from '../types/store';
+import {
+  AppDatePickerModal,
+  AppSelectModal,
+  formatReadableDate,
+  SelectFieldTrigger,
+} from './AppPickers';
 import { ConfettiBurst } from './ConfettiBurst';
 import { ImageCropperModal } from './ImageCropperModal';
 
+const BIRTHDAY_NOTICE: Record<LanguageCode, string> = {
+  en: 'Please enter your real and accurate date of birth. Providing a false age may trigger an account guideline notice later.',
+  bn: 'অনুগ্রহ করে আপনার সঠিক ও আসল জন্মতারিখ দিন। ভুল বয়স দিলে পরবর্তীতে চ্যানেলের গাইডলাইনে সমস্যা দেখা দিতে পারে।',
+  hi: 'कृपया अपनी सही और वास्तविक जन्मतिथि दर्ज करें। गलत उम्र देने से बाद में चैनल गाइडलाइन में सूचना आ सकती है।',
+  ta: 'தயவுசெய்து உங்கள் சரியான பிறந்த தேதியை உள்ளிடவும். தவறான வயதை வழங்கினால் பின்னர் சேனல் விதிமுறைகளில் சிக்கல் ஏற்படலாம்.',
+  te: 'దయచేసి మీ అసలు మరియు సరైన పుట్టిన తేదీని నమోదు చేయండి. తప్పుడు వయస్సు ఇస్తే తర్వాత గైడ్‌లైన్ సమస్య రావచ్చు.',
+  mr: 'कृपया तुमची खरी व अचूक जन्मतारीख द्या. चुकीचे वय दिल्यास नंतर चॅनेल मार्गदर्शक तत्त्वांमध्ये अडचण येऊ शकते.',
+  gu: 'કૃપા કરીને તમારી સાચી અને વાસ્તવિક જન્મતારીખ દાખલ કરો. ખોટી ઉંમર આપવાથી પછીથી ગાઇડલાઇન સમસ્યા આવી શકે છે.',
+  kn: 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ನಿಜವಾದ ಮತ್ತು ಸರಿಯಾದ ಜನ್ಮ ದಿನಾಂಕವನ್ನು ನಮೂದಿಸಿ. ತಪ್ಪಾದ ವಯಸ್ಸು ನೀಡಿದರೆ ನಂತರ ಮಾರ್ಗಸೂಚಿ ಸೂಚನೆ ಬರಬಹುದು.',
+  ml: 'ദയവായി നിങ്ങളുടെ യഥാർത്ഥ ജനനത്തീയതി നൽകുക. തെറ്റായ പ്രായം നൽകുന്നത് പിന്നീട് മാർഗ്ഗനിർദ്ദേശ പ്രശ്നമുണ്ടാക്കാം.',
+  es: 'Por favor, introduce tu fecha de nacimiento real y exacta. Dar una edad falsa puede generar un aviso en las normas del canal.',
+  fr: 'Veuillez saisir votre vraie date de naissance exacte. Indiquer un faux âge peut entraîner un avertissement sur la chaîne.',
+};
+
+const GENDER_OPTIONS = [
+  { value: 'Male', label: 'Male' },
+  { value: 'Female', label: 'Female' },
+  { value: 'Other', label: 'Other' },
+  { value: 'Prefer not to say', label: 'Prefer not to say' },
+];
+
 interface CreateChannelFlowProps {
+  language?: LanguageCode;
   activeAccount: NovexaAccount | null;
   hasDeviceChannel: boolean;
   isOwnerAuthenticated?: boolean;
@@ -28,6 +68,7 @@ interface CreateChannelFlowProps {
 }
 
 export function CreateChannelFlow({
+  language = 'en',
   activeAccount,
   hasDeviceChannel,
   isOwnerAuthenticated = false,
@@ -48,6 +89,10 @@ export function CreateChannelFlow({
   const [birthday, setBirthday] = useState(activeAccount?.birthday || '');
   const [gender, setGender] = useState(activeAccount?.gender || '');
   const [country, setCountry] = useState(activeAccount?.country || '');
+
+  const [birthdayPickerOpen, setBirthdayPickerOpen] = useState(false);
+  const [genderPickerOpen, setGenderPickerOpen] = useState(false);
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
 
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [stepError, setStepError] = useState('');
@@ -73,7 +118,8 @@ export function CreateChannelFlow({
           <div className="space-y-1">
             <h1 className="text-xl font-bold text-[#0f172a]">1 Channel Per Device Limit</h1>
             <p className="text-sm text-slate-600">
-              A channel already exists on this device. Each device can manage only one creator channel.
+              A channel already exists on this device. Each device can manage only one creator
+              channel.
             </p>
           </div>
           <button
@@ -129,8 +175,8 @@ export function CreateChannelFlow({
   const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setStepError('');
-    if (!isAtLeast13(birthday)) {
-      setStepError('Creator must be at least 13 years old.');
+    if (!birthday) {
+      setStepError('Please select your date of birth.');
       return;
     }
     if (!gender.trim()) {
@@ -138,7 +184,7 @@ export function CreateChannelFlow({
       return;
     }
     if (!country.trim()) {
-      setStepError('Country is required.');
+      setStepError('Please select your country.');
       return;
     }
     if (
@@ -156,6 +202,9 @@ export function CreateChannelFlow({
       activeAccount?.id || `NVX${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
     const ownerEmail = activeAccount?.email || `${ownerUserId}@novexa.mail`;
 
+    // 14.5-year rule: ALWAYS allow creation; if under 14.5 years, flag the 6th guideline (ageEligibility)
+    const eligibleAge = isAgeEligible14Half(birthday);
+
     const newChannel: Channel = {
       id: `ch-${Date.now().toString(36)}`,
       ownerUserId,
@@ -171,13 +220,17 @@ export function CreateChannelFlow({
       country: country.trim(),
       gender,
       birthday,
+      ageVerificationStatus: 'none',
       joinDate: new Date().toISOString(),
       supporters: 0,
       supportedBy: [],
       totalViews: 0,
       totalAutoPlays: 0,
       totalUsageSeconds: 0,
-      guidelines: { ...DEFAULT_GUIDELINES },
+      guidelines: {
+        ...DEFAULT_GUIDELINES,
+        ageEligibility: eligibleAge ? 'none' : 'flag',
+      },
       monetized: false,
       suspended: false,
       isOfficial: false,
@@ -266,6 +319,50 @@ export function CreateChannelFlow({
         }}
       />
 
+      {/* Native-App-Style Picker Popups */}
+      <AppDatePickerModal
+        open={birthdayPickerOpen}
+        title="Select Date of Birth"
+        subtitle={BIRTHDAY_NOTICE[language] || BIRTHDAY_NOTICE.en}
+        value={birthday}
+        onConfirm={(iso) => {
+          setBirthday(iso);
+          if (stepError) setStepError('');
+        }}
+        onClose={() => setBirthdayPickerOpen(false)}
+      />
+
+      <AppSelectModal
+        open={genderPickerOpen}
+        title="Select Gender"
+        value={gender}
+        options={GENDER_OPTIONS}
+        onSelect={(val) => {
+          setGender(val);
+          if (stepError) setStepError('');
+        }}
+        onClose={() => setGenderPickerOpen(false)}
+      />
+
+      <AppSelectModal
+        open={countryPickerOpen}
+        title="Select Country"
+        subtitle="India & neighboring countries shown first"
+        value={country}
+        searchable
+        searchPlaceholder="Search country..."
+        options={WORLD_COUNTRIES.map((c) => ({
+          value: c.country,
+          label: c.country,
+          badge: `${c.code} · ${c.symbol.trim()}`,
+        }))}
+        onSelect={(val) => {
+          setCountry(val);
+          if (stepError) setStepError('');
+        }}
+        onClose={() => setCountryPickerOpen(false)}
+      />
+
       <div className="flex items-center gap-2.5">
         <button
           type="button"
@@ -328,7 +425,11 @@ export function CreateChannelFlow({
             <div className="flex items-center gap-3.5">
               <div className="h-14 w-14 rounded-full overflow-hidden bg-[#0266b8] text-white flex items-center justify-center font-bold text-xl border border-slate-300 shrink-0">
                 {logoUrl ? (
-                  <img src={logoUrl} alt="Channel logo preview" className="h-full w-full object-cover" />
+                  <img
+                    src={logoUrl}
+                    alt="Channel logo preview"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   (channelName.trim().slice(0, 1) || 'N').toUpperCase()
                 )}
@@ -388,7 +489,7 @@ export function CreateChannelFlow({
 
         {step === 3 && (
           <form onSubmit={handleCreateSubmit} className="space-y-4">
-            <h2 className="text-lg font-bold text-[#0f172a]">3. Creator Details (13+ Required)</h2>
+            <h2 className="text-lg font-bold text-[#0f172a]">3. Creator Details</h2>
 
             <textarea
               rows={2}
@@ -398,41 +499,38 @@ export function CreateChannelFlow({
               className="w-full p-3.5 rounded-xl border border-slate-300 bg-white text-sm text-[#0f172a] resize-none"
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600">Birthday *</label>
-                <input
-                  type="date"
-                  required
-                  value={birthday}
-                  onChange={(e) => setBirthday(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-[#0f172a]"
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-600">Date of Birth *</label>
+                <SelectFieldTrigger
+                  valueLabel={formatReadableDate(birthday)}
+                  placeholder="Select date of birth"
+                  icon={<Calendar className="h-4.5 w-4.5" />}
+                  onClick={() => setBirthdayPickerOpen(true)}
                 />
+                <div className="rounded-xl bg-amber-50 border border-amber-200/90 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-900 leading-snug">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{BIRTHDAY_NOTICE[language] || BIRTHDAY_NOTICE.en}</span>
+                </div>
               </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-600">Gender *</label>
-                <select
-                  required
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-[#0f172a]"
-                >
-                  <option value="">Select</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                  <option value="Prefer not to say">Prefer not to say</option>
-                </select>
+                <SelectFieldTrigger
+                  valueLabel={gender}
+                  placeholder="Select gender"
+                  icon={<User className="h-4.5 w-4.5" />}
+                  onClick={() => setGenderPickerOpen(true)}
+                />
               </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-600">Country *</label>
-                <input
-                  type="text"
-                  required
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="Bangladesh"
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-[#0f172a]"
+                <SelectFieldTrigger
+                  valueLabel={country}
+                  placeholder="Search & select country"
+                  icon={<Globe className="h-4.5 w-4.5" />}
+                  onClick={() => setCountryPickerOpen(true)}
                 />
               </div>
             </div>

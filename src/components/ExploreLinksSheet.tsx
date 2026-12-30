@@ -1,5 +1,6 @@
 import {
   AtSign,
+  BadgeCheck,
   Code2,
   Compass,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   PlaySquare,
   Send,
   Share2,
+  Smartphone,
   Users,
   X,
 } from 'lucide-react';
@@ -27,6 +29,10 @@ export function OfficialLinkIcon({
   className?: string;
 }) {
   switch (type) {
+    case 'app':
+      return <Smartphone className={className} />;
+    case 'channel':
+      return <BadgeCheck className={className} />;
     case 'youtube':
       return <PlaySquare className={className} />;
     case 'facebook':
@@ -55,6 +61,16 @@ export function getOfficialLinkStyle(type: OfficialLinkType): {
   btnClass: string;
 } {
   switch (type) {
+    case 'app':
+      return {
+        iconBg: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+        btnClass: 'emerald-btn',
+      };
+    case 'channel':
+      return {
+        iconBg: 'bg-indigo-50 border-indigo-200 text-indigo-700',
+        btnClass: 'install-btn',
+      };
     case 'youtube':
       return {
         iconBg: 'bg-red-50 border-red-200 text-red-600',
@@ -116,15 +132,16 @@ interface ExploreLinksSheetProps {
 }
 
 /**
- * Full-height left-side Menu Drawer triggered by the Explore Compass icon left of "All".
- * Shows Owner-published external pages (Website, YouTube, Facebook, etc.) with smart Open buttons.
+ * Full-height left-side Explore Links drawer triggered by the Compass icon left of "All".
+ * Displays Owner-published Apps, Official Channels, Websites, YouTube, Facebook, etc.
+ * with optional custom logo, name, description, and custom Open / Download button.
  */
 export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetProps) {
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[75] flex justify-start bg-black/50"
+      className="fixed inset-0 z-[75] flex justify-start bg-black/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Explore menu"
@@ -145,10 +162,10 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
             </span>
             <div className="min-w-0">
               <h2 className="font-bold text-base text-[#0f172a] leading-snug truncate">
-                Explore Links
+                Explore &amp; Links
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
-                Official pages &amp; websites
+                Apps, official channels &amp; links
               </p>
             </div>
           </div>
@@ -164,7 +181,7 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
 
         {/* Smoothly Scrollable Menu Body */}
         <div
-          className="flex-1 overflow-y-auto thin-scrollbar p-3.5 space-y-2.5"
+          className="flex-1 overflow-y-auto thin-scrollbar p-3.5 space-y-3"
           style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)' }}
         >
           {links.length === 0 ? (
@@ -174,42 +191,59 @@ export function ExploreLinksSheet({ open, links, onClose }: ExploreLinksSheetPro
               </div>
               <p className="font-bold text-sm text-[#0f172a]">No links published yet</p>
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                Official websites, YouTube channels, Facebook pages, and other links will appear
-                here once published.
+                Official apps, channels, websites, YouTube, Facebook pages, and download links will
+                appear here once published.
               </p>
             </div>
           ) : (
             links.map((link) => {
               const meta = getOfficialLinkMeta(link.type);
               const style = getOfficialLinkStyle(link.type);
+              const btnLabel = link.buttonLabel?.trim() || meta.defaultButton || 'Open';
               return (
-                <a
+                <div
                   key={link.id}
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-2xl bg-white border border-slate-200 hover:border-slate-300 p-3 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] active:scale-[0.985] transition-all"
+                  className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                 >
-                  <span
-                    className={`h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
-                  >
-                    <OfficialLinkIcon type={link.type} className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-sm text-[#0f172a] leading-snug truncate">
-                      {link.title}
-                    </h3>
-                    <p className="text-[11px] font-semibold text-slate-500 truncate">
-                      {link.buttonLabel || meta.defaultButton || meta.label}
-                    </p>
-                    {link.description && (
-                      <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
-                        {link.description}
-                      </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {link.logoUrl ? (
+                      <img
+                        src={link.logoUrl}
+                        alt={link.title}
+                        className="h-12 w-12 rounded-2xl object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={`h-12 w-12 rounded-2xl border flex items-center justify-center shrink-0 ${style.iconBg}`}
+                      >
+                        <OfficialLinkIcon type={link.type} className="h-5 w-5" />
+                      </span>
                     )}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-bold text-sm text-[#0f172a] leading-snug truncate">
+                        {link.title}
+                      </h3>
+                      <p className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
+                        {meta.label}
+                      </p>
+                      {link.description && (
+                        <p className="text-xs text-slate-600 line-clamp-2 mt-0.5 leading-snug">
+                          {link.description}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <ExternalLink className="h-4 w-4 text-slate-400 shrink-0" />
-                </a>
+
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`w-full min-h-[42px] px-4 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition-all ${style.btnClass}`}
+                  >
+                    <span>{btnLabel}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </a>
+                </div>
               );
             })
           )}
